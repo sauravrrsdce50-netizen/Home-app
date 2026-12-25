@@ -64,6 +64,7 @@ val BLOCK_CATALOG: List<BlockTypeSpec> = listOf(
     BlockTypeSpec("parking", "Parking/Porch", 0xFF64748B, 10f, 14f),
     BlockTypeSpec("puja", "Puja Room", 0xFFF59E0B, 5f, 6f),
     BlockTypeSpec("balcony", "Balcony", 0xFF10B981, 10f, 4f),
+    BlockTypeSpec("passage", "Passage", 0xFF14B8A6, 4f, 12f),
     BlockTypeSpec("shop", "Shop", 0xFFEC4899, 10f, 12f),
     BlockTypeSpec("office", "Study/Office", 0xFF6366F1, 9f, 10f),
     BlockTypeSpec("store", "Store Room", 0xFF84CC16, 6f, 6f),

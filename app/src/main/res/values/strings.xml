@@ -1,7 +1,7 @@
 <resources>
-    <string name="app_name">Auro Design</string>
-    <string name="app_subtitle">2D Block Studio • 3D House Planner</string>
-    <string name="app_name_hindi">औरो डिज़ाइन</string>
+    <string name="app_name">Aura design</string>
+    <string name="app_subtitle">Creative Building Design</string>
+    <string name="app_name_hindi">ऑरा डिज़ाइन</string>
     <string name="nav_studio">2D Studio</string>
     <string name="nav_studio_hi">2D स्टूडियो</string>
     <string name="nav_quick">Quick AI</string>
@@ -18,7 +18,7 @@
     <string name="cd_fit_view">Fit plot to screen</string>
     <string name="cd_toggle_blueprint">Toggle blueprint theme</string>
     <string name="cd_toggle_vastu">Toggle Vastu grid overlay</string>
-    <string name="cd_export_plan">Export and share 2D plan image</string>
+    <string name="cd_export_plan">Export plan image, SketchUp 3D, or CAD drawing</string>
     <string name="cd_export_elevation">Export and share front elevation image</string>
     <string name="cd_open_blocks">Open plot setup and block library</string>
     <string name="cd_open_inspector">Open selected block inspector</string>
@@ -28,4 +28,5 @@
     <string name="cd_swap_dimensions">Swap width and length</string>
     <string name="cd_animate_build">Animate 3D building construction</string>
     <string name="cd_toggle_lighting">Toggle warm dusk LED and daylight mode</string>
+    <string name="cd_app_logo">Aura design logo</string>
 </resources>

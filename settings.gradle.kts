@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Auro Design"
+rootProject.name = "Aura design"
 
 include(":app")

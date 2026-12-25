@@ -3,6 +3,7 @@ package com.example.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -55,12 +56,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.R
 import com.example.model.AppTab
 import com.example.ui.screens.ElevationScreen
 import com.example.ui.screens.QuickStartScreen
@@ -234,30 +238,28 @@ private fun AuroTopBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(
-                            Brush.linearGradient(listOf(AuroAmber, AuroSky))
-                        ),
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFF6F5F1)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "AD",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Black,
-                        color = Color(0xFF0F172A)
+                    Image(
+                        painter = painterResource(id = R.drawable.aura_logo),
+                        contentDescription = stringResource(id = R.string.cd_app_logo),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
                 Column {
                     Text(
-                        text = if (isHindi) "औरो डिज़ाइन" else "Auro Design",
+                        text = if (isHindi) stringResource(id = R.string.app_name_hindi) else stringResource(id = R.string.app_name),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = if (isHindi) "2D ब्लॉक स्टूडियो • 3D प्लानर" else "2D Block Studio • 3D House Planner",
+                        text = if (isHindi) "क्रिएटिव बिल्डिंग डिज़ाइन" else stringResource(id = R.string.app_subtitle),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary,
                         maxLines = 1,

@@ -1,5 +1,5 @@
 {
-  "name": "Auro Design",
+  "name": "Aura design",
   "description": "Interactive 2D/3D house planner with CAD block editing, Vastu analysis, front elevation preview, and construction cost estimation.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

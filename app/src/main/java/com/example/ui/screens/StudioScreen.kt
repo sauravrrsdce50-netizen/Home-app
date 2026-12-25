@@ -59,6 +59,7 @@ import com.example.ui.AuroViewModel
 import com.example.ui.components.BlockInspectorSheet
 import com.example.ui.components.CadPlanCanvas
 import com.example.ui.components.PlotAndBlocksSheet
+import com.example.util.CadExportUtils
 import com.example.util.ExportUtils
 import java.util.Locale
 
@@ -74,6 +75,8 @@ fun StudioScreen(
     var showInspectorSheet by remember { mutableStateOf(false) }
     var showSnapMenu by remember { mutableStateOf(false) }
 
+    var showExportMenu by remember { mutableStateOf(false) }
+
     val saveJsonLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -82,9 +85,39 @@ fun StudioScreen(
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(viewModel.exportProjectJson().toByteArray(Charsets.UTF_8))
                 }
-                viewModel.notifyMessage("Saved auro_design_project.json")
+                viewModel.notifyMessage("Saved aura_design_project.json")
             } catch (_: Exception) {
                 viewModel.notifyMessage("Could not save JSON file")
+            }
+        }
+    }
+
+    val saveSketchUpLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(CadExportUtils.generateSketchUpObj(project).toByteArray(Charsets.UTF_8))
+                }
+                viewModel.notifyMessage("Saved SketchUp 3D model (.obj). Open via SketchUp → File → Import.")
+            } catch (_: Exception) {
+                viewModel.notifyMessage("Could not save SketchUp .obj file")
+            }
+        }
+    }
+
+    val saveDxfLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(CadExportUtils.generateAutoCadDxf(project).toByteArray(Charsets.UTF_8))
+                }
+                viewModel.notifyMessage("Saved CAD / DWG-compatible drawing (.dxf). Opens in AutoCAD & DWG editors.")
+            } catch (_: Exception) {
+                viewModel.notifyMessage("Could not save CAD .dxf file")
             }
         }
     }
@@ -209,14 +242,43 @@ fun StudioScreen(
                     Icon(Icons.Default.CenterFocusStrong, contentDescription = stringResource(R.string.cd_fit_view))
                 }
 
-                IconButton(
-                    onClick = {
-                        val ok = ExportUtils.sharePlanPng(context, project)
-                        if (!ok) viewModel.notifyMessage("Unable to export PNG")
-                    },
-                    modifier = Modifier.testTag("export_plan_button")
-                ) {
-                    Icon(Icons.Default.Share, contentDescription = stringResource(R.string.cd_export_plan))
+                Box {
+                    IconButton(
+                        onClick = { showExportMenu = true },
+                        modifier = Modifier.testTag("export_plan_button")
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = stringResource(R.string.cd_export_plan))
+                    }
+                    DropdownMenu(
+                        expanded = showExportMenu,
+                        onDismissRequest = { showExportMenu = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Share 2D Plan (PNG)") },
+                            onClick = {
+                                showExportMenu = false
+                                val ok = ExportUtils.sharePlanPng(context, project)
+                                if (!ok) viewModel.notifyMessage("Unable to export PNG")
+                            },
+                            modifier = Modifier.testTag("export_png_menu_item")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Save for SketchUp (.obj)") },
+                            onClick = {
+                                showExportMenu = false
+                                saveSketchUpLauncher.launch("aura_design_model.obj")
+                            },
+                            modifier = Modifier.testTag("export_sketchup_menu_item")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Save CAD / DWG (.dxf)") },
+                            onClick = {
+                                showExportMenu = false
+                                saveDxfLauncher.launch("aura_design_plan.dxf")
+                            },
+                            modifier = Modifier.testTag("export_dxf_menu_item")
+                        )
+                    }
                 }
             }
         }
@@ -368,8 +430,10 @@ fun StudioScreen(
             onSetActiveFloor = viewModel::setActiveFloor,
             onCopyGroundToCurrent = viewModel::copyGroundToCurrentFloor,
             onAddBlock = viewModel::addBlock,
-            onSaveJson = { saveJsonLauncher.launch("auro_design_project.json") },
+            onSaveJson = { saveJsonLauncher.launch("aura_design_project.json") },
             onLoadJson = { loadJsonLauncher.launch(arrayOf("application/json", "*/*")) },
+            onExportSketchUp = { saveSketchUpLauncher.launch("aura_design_model.obj") },
+            onExportDxf = { saveDxfLauncher.launch("aura_design_plan.dxf") },
             onClearFloor = viewModel::clearCurrentFloor
         )
     }

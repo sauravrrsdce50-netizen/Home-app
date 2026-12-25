@@ -253,8 +253,8 @@ class AuroViewModel(application: Application) : AndroidViewModel(application) {
             y = snapValue(max(0f, (p.plotL - bh) / 2f), p.snap),
             w = bw,
             h = bh,
-            wallThickness = if (spec.type == "parking" || spec.type == "gate") 0f else 0.38f,
-            door = if (spec.type == "gate" || spec.type == "column" || spec.type == "ots") BlockSide.NONE else BlockSide.BOTTOM,
+            wallThickness = if (spec.type == "parking" || spec.type == "gate" || spec.type == "passage") 0f else 0.38f,
+            door = if (spec.type == "gate" || spec.type == "column" || spec.type == "ots" || spec.type == "passage") BlockSide.NONE else BlockSide.BOTTOM,
             window = BlockSide.NONE
         )
         updateProject(recordUndo = true) { proj ->
@@ -517,7 +517,7 @@ class AuroViewModel(application: Application) : AndroidViewModel(application) {
     fun importProjectJson(json: String): Boolean {
         val parsed = ProjectSerializer.fromJson(json)
         if (parsed == null) {
-            emitMessage("Invalid Auro Design JSON file")
+            emitMessage("Invalid Aura design JSON file")
             return false
         }
         pushHistory(_uiState.value.project.floorBlocks)
@@ -586,7 +586,7 @@ class AuroViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         aiPlanState = AiPlanUiState.Error(
-                            e.localizedMessage ?: "Failed to generate floor plan with Gemini AI."
+                            formatAiError(e, "Failed to generate floor plan with Gemini AI.")
                         )
                     )
                 }
@@ -648,7 +648,7 @@ class AuroViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         chatState = AiTextUiState.Error(
-                            e.localizedMessage ?: "Gemini chat failed. Check connection and try again."
+                            formatAiError(e, "Gemini chat failed. Check connection and try again.")
                         )
                     )
                 }
@@ -695,11 +695,28 @@ class AuroViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         aiAuditState = AiTextUiState.Error(
-                            e.localizedMessage ?: "Failed to run AI Vastu audit."
+                            formatAiError(e, "Failed to run AI Vastu audit.")
                         )
                     )
                 }
             }
+        }
+    }
+
+    private fun formatAiError(e: Exception, fallback: String): String {
+        val raw = (e.message ?: e.localizedMessage).orEmpty()
+        val lower = raw.lowercase()
+        return when {
+            "403" in lower || "app check" in lower || "appcheck" in lower || "attestation" in lower ->
+                "Gemini blocked by Firebase App Check (HTTP 403). If running a sideloaded Debug APK outside the preview emulator, register the device's App Check debug token in Firebase Console or install a release build."
+            "unable to resolve host" in lower || "failed to connect" in lower || "network" in lower ->
+                "No internet connection. Please connect to Wi-Fi or mobile data and try again."
+            "429" in lower || "quota" in lower || "resource exhausted" in lower || "rate limit" in lower ->
+                "Gemini rate limit reached. Please wait a moment and try again."
+            "400" in lower ->
+                "Gemini could not process the request format (HTTP 400). Try shortening or rephrasing your prompt."
+            raw.isNotBlank() -> raw
+            else -> fallback
         }
     }
 

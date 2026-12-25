@@ -71,8 +71,8 @@ class AuroGeminiService {
     private val architectSystemInstruction: Content by lazy {
         content {
             text(
-                "You are an expert Indian residential architect, structural planner, and Vastu Shastra consultant inside the Auro Design house planning app. " +
-                    "Give practical, concise, well-structured guidance suited for Indian plots (20x40, 30x50, narrow plots, duplexes, external stairs, parking, shops, puja rooms, OTS ducts). " +
+                "You are an expert Indian residential architect, structural planner, and Vastu Shastra consultant inside the Aura design house planning app. " +
+                    "Give practical, concise, well-structured guidance suited for Indian plots (20x40, 30x50, narrow plots, duplexes, external stairs, parking, passages, shops, puja rooms, OTS ducts). " +
                     "Respond in the same language the user uses (English or Hindi/Devanagari)."
             )
         }
@@ -214,7 +214,8 @@ class AuroGeminiService {
             appendLine("2. Every block must lie strictly inside [0..plotW, 0..plotL] with x + w <= plotW and y + h <= plotL.")
             appendLine("3. Avoid overlapping rooms; use clean 0.5 ft multiples for sizes and positions.")
             appendLine("4. Place front road-access items (parking, shop, external stairs, main gate) near y + h = plotL.")
-            appendLine("5. Place bedrooms, kitchen, bath, living hall, and puja thoughtfully following practical Vastu.")
+            appendLine("5. Use 'passage' (3-4 ft wide) whenever circulation corridors are needed to connect rooms without walking through bedrooms.")
+            appendLine("6. Place bedrooms, kitchen, bath, living hall, and puja thoughtfully following practical Vastu.")
             if (currentProject.lang == "hi") {
                 appendLine("Write the 'summary' field in Hindi (Devanagari), keeping room labels concise in English.")
             }
@@ -236,7 +237,16 @@ class AuroGeminiService {
     }
 
     private fun parsePlanJson(rawJson: String, fallbackProject: HouseProject): GeneratedAiPlan {
-        val root = JSONObject(rawJson)
+        val cleaned = rawJson.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val start = cleaned.indexOf('{')
+        val end = cleaned.lastIndexOf('}')
+        val jsonPayload = if (start >= 0 && end > start) cleaned.substring(start, end + 1) else cleaned
+
+        val root = JSONObject(jsonPayload)
         val plotW = root.optDouble("plotW", fallbackProject.plotW.toDouble()).toFloat().coerceIn(5f, 500f)
         val plotL = root.optDouble("plotL", fallbackProject.plotL.toDouble()).toFloat().coerceIn(5f, 500f)
         val facingRaw = root.optString("facing", fallbackProject.facing)
@@ -244,8 +254,10 @@ class AuroGeminiService {
             .firstOrNull { it.equals(facingRaw, ignoreCase = true) } ?: fallbackProject.facing
         val floors = root.optInt("floors", fallbackProject.floors).coerceIn(1, 4)
         val summary = root.optString("summary", "Generated custom floor plan layout.").trim()
+            .ifEmpty { "Generated custom floor plan layout." }
 
-        val blocksArray = root.getJSONArray("blocks")
+        val blocksArray = root.optJSONArray("blocks")
+            ?: throw IllegalStateException("Gemini did not include a blocks array in the floor plan response.")
         val blocks = mutableListOf<RoomBlock>()
         for (i in 0 until blocksArray.length()) {
             val obj = blocksArray.optJSONObject(i) ?: continue
@@ -310,10 +322,31 @@ class AuroGeminiService {
     ): String {
         val projectContext = buildProjectContext(project)
         val sdkHistory = buildList {
-            add(content("user") { text("Current Auro Design project context:\n$projectContext") })
+            add(content("user") { text("Current Aura design project context:\n$projectContext") })
             add(content("model") { text("Understood. I have your current plot dimensions, facing, floors, and room block layout ready.") })
-            history.takeLast(8).forEach { msg ->
-                add(content(if (msg.isUser) "user" else "model") { text(msg.text) })
+
+            // Sanitize history so roles strictly alternate user -> model and end on model
+            // before startChat().sendMessageStream(userMessage).
+            val alternating = mutableListOf<Pair<String, String>>()
+            history.takeLast(12).forEach { msg ->
+                val text = msg.text.trim()
+                if (text.isEmpty()) return@forEach
+                val role = if (msg.isUser) "user" else "model"
+                if (alternating.isEmpty()) {
+                    if (role == "user") alternating.add(role to text)
+                } else if (alternating.last().first == role) {
+                    // Merge consecutive same-role entries rather than violating turn alternation
+                    val prev = alternating.removeAt(alternating.lastIndex)
+                    alternating.add(role to "${prev.second}\n\n$text")
+                } else {
+                    alternating.add(role to text)
+                }
+            }
+            while (alternating.isNotEmpty() && alternating.last().first == "user") {
+                alternating.removeAt(alternating.lastIndex)
+            }
+            alternating.forEach { (role, text) ->
+                add(content(role) { text(text) })
             }
         }
 
@@ -342,7 +375,7 @@ class AuroGeminiService {
             "Respond clearly in English using concise bullet points."
         }
         val prompt = """
-            Analyze this actual Auro Design house plan and provide:
+            Analyze this actual Aura design house plan and provide:
             1. Top 3 Vastu strengths or issues (with practical non-demolition remedies).
             2. Ventilation & natural lighting suggestions.
             3. One practical tip to optimize construction cost or space efficiency.

@@ -84,6 +84,8 @@ fun PlotAndBlocksSheet(
     onAddBlock: (BlockTypeSpec) -> Unit,
     onSaveJson: () -> Unit,
     onLoadJson: () -> Unit,
+    onExportSketchUp: () -> Unit,
+    onExportDxf: () -> Unit,
     onClearFloor: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -313,6 +315,39 @@ fun PlotAndBlocksSheet(
                     Text("Load JSON")
                 }
             }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onExportSketchUp()
+                    },
+                    modifier = Modifier.weight(1f).testTag("export_sketchup_button")
+                ) {
+                    Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("SketchUp (.obj)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onExportDxf()
+                    },
+                    modifier = Modifier.weight(1f).testTag("export_dxf_button")
+                ) {
+                    Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("CAD/DWG (.dxf)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Text(
+                text = "Import .obj directly into SketchUp. Open .dxf in AutoCAD or any DWG editor.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
 
             Button(
                 onClick = {

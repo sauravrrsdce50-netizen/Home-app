@@ -363,11 +363,15 @@ fun View3DScreen(
                         if (b.type == "gate") continue
                         val cx = b.x + b.w / 2f - plotW / 2f
                         val cz = b.y + b.h / 2f - plotL / 2f
-                        val isOpen = b.type == "parking" || b.type == "balcony" || b.type == "ots"
-                        val bh = if (isOpen) min(visH, 3.1f) else max(0.6f, visH - 0.55f)
+                        val isOpen = b.type == "parking" || b.type == "balcony" || b.type == "ots" || b.type == "passage"
+                        val bh = when (b.type) {
+                            "passage" -> min(visH, 0.75f)
+                            else -> if (isOpen) min(visH, 3.1f) else max(0.6f, visH - 0.55f)
+                        }
                         val roomColor = when (b.type) {
                             "stair" -> trimColor
                             "balcony" -> Color(0x9038BDF8)
+                            "passage" -> Color(0xCC14B8A6)
                             "ots" -> Color(0x66475569)
                             "parking" -> Color(0xCC64748B)
                             else -> if (f % 2 == 0) wallColor else wallAltColor

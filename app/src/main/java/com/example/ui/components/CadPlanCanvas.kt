@@ -453,6 +453,36 @@ fun CadPlanCanvas(
                 }
             }
 
+            // Passage / Corridor dashed walkway centerline + open-end hint
+            if (b.type == "passage") {
+                val dashPath = PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                val lineColor = if (dark) Color(0xCC5EEAD4) else Color(0xCC0F766E)
+                if (b.h >= b.w) {
+                    val mx = left + bw / 2f
+                    drawLine(
+                        color = lineColor,
+                        start = Offset(mx, top + 6f),
+                        end = Offset(mx, top + bh - 6f),
+                        strokeWidth = 2.2f,
+                        pathEffect = dashPath
+                    )
+                    // Subtle side wall hatching rails
+                    drawLine(lineColor.copy(alpha = 0.45f), Offset(left + 4f, top), Offset(left + 4f, top + bh), 1.2f)
+                    drawLine(lineColor.copy(alpha = 0.45f), Offset(left + bw - 4f, top), Offset(left + bw - 4f, top + bh), 1.2f)
+                } else {
+                    val my = top + bh / 2f
+                    drawLine(
+                        color = lineColor,
+                        start = Offset(left + 6f, my),
+                        end = Offset(left + bw - 6f, my),
+                        strokeWidth = 2.2f,
+                        pathEffect = dashPath
+                    )
+                    drawLine(lineColor.copy(alpha = 0.45f), Offset(left, top + 4f), Offset(left + bw, top + 4f), 1.2f)
+                    drawLine(lineColor.copy(alpha = 0.45f), Offset(left, top + bh - 4f), Offset(left + bw, top + bh - 4f), 1.2f)
+                }
+            }
+
             // Column solid fill
             if (b.type == "column") {
                 drawRect(
