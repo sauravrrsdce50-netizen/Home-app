@@ -1,10 +1,13 @@
 package com.example.ui
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ProjectRepository
 import com.example.data.ProjectSerializer
+import com.example.data.ai.AiChatMessage
+import com.example.data.ai.AuroGeminiService
 import com.example.data.db.AuroDatabase
 import com.example.model.AppTab
 import com.example.model.BlockSide
@@ -17,7 +20,9 @@ import com.example.model.PlotPreset
 import com.example.model.RoomBlock
 import com.example.model.StairPosition
 import com.example.model.snapValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +36,23 @@ import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
 
+private const val TAG = "AuroViewModel"
+
+sealed interface AiPlanUiState {
+    data object Idle : AiPlanUiState
+    data object Loading : AiPlanUiState
+    data class Success(val summary: String) : AiPlanUiState
+    data class Error(val message: String) : AiPlanUiState
+}
+
+sealed interface AiTextUiState {
+    data object Idle : AiTextUiState
+    data object Loading : AiTextUiState
+    data class Streaming(val text: String) : AiTextUiState
+    data class Success(val text: String) : AiTextUiState
+    data class Error(val message: String) : AiTextUiState
+}
+
 data class AuroUiState(
     val isLoading: Boolean = true,
     val activeTab: AppTab = AppTab.STUDIO,
@@ -39,7 +61,11 @@ data class AuroUiState(
     val canUndo: Boolean = false,
     val canRedo: Boolean = false,
     val cutawayFloor: Float = 2f,
-    val fitTrigger: Int = 0
+    val fitTrigger: Int = 0,
+    val aiPlanState: AiPlanUiState = AiPlanUiState.Idle,
+    val aiAuditState: AiTextUiState = AiTextUiState.Idle,
+    val chatMessages: List<AiChatMessage> = emptyList(),
+    val chatState: AiTextUiState = AiTextUiState.Idle
 ) {
     val selectedBlock: RoomBlock?
         get() = selectedBlockId?.let { id -> project.currentBlocks.firstOrNull { it.id == id } }
@@ -48,6 +74,7 @@ data class AuroUiState(
 class AuroViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = ProjectRepository(AuroDatabase.getInstance(application).projectDao())
+    private val geminiService = AuroGeminiService()
 
     private val _uiState = MutableStateFlow(AuroUiState())
     val uiState: StateFlow<AuroUiState> = _uiState.asStateFlow()
@@ -507,6 +534,173 @@ class AuroViewModel(application: Application) : AndroidViewModel(application) {
         }
         emitMessage("Project loaded successfully!")
         return true
+    }
+
+    fun generatePlanWithGemini(
+        requirementText: String,
+        stairPosition: StairPosition,
+        beds: Int
+    ) {
+        if (_uiState.value.aiPlanState is AiPlanUiState.Loading) return
+        val snapshot = _uiState.value.project
+        _uiState.update { it.copy(aiPlanState = AiPlanUiState.Loading) }
+
+        viewModelScope.launch {
+            try {
+                val aiPlan = geminiService.generateFloorPlan(
+                    currentProject = snapshot,
+                    requirementsText = requirementText,
+                    stairPosition = stairPosition,
+                    bedrooms = beds
+                )
+                val upperFloor = PlanGenerator.copyForUpperFloor(aiPlan.blocks)
+                updateProject(recordUndo = true) { p ->
+                    p.copy(
+                        plotW = aiPlan.plotW,
+                        plotL = aiPlan.plotL,
+                        facing = aiPlan.facing,
+                        floors = aiPlan.floors,
+                        activeFloor = 0,
+                        floorBlocks = listOf(aiPlan.blocks, upperFloor, emptyList(), emptyList())
+                    )
+                }
+                _uiState.update {
+                    it.copy(
+                        selectedBlockId = null,
+                        cutawayFloor = aiPlan.floors.toFloat(),
+                        aiPlanState = AiPlanUiState.Success(aiPlan.summary),
+                        activeTab = AppTab.STUDIO,
+                        fitTrigger = it.fitTrigger + 1
+                    )
+                }
+                emitMessage("Gemini AI created ${aiPlan.blocks.size} editable blocks!")
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Gemini floor plan generation timed out", e)
+                _uiState.update {
+                    it.copy(aiPlanState = AiPlanUiState.Error("Gemini AI timed out. Please try again."))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Gemini floor plan generation failed", e)
+                _uiState.update {
+                    it.copy(
+                        aiPlanState = AiPlanUiState.Error(
+                            e.localizedMessage ?: "Failed to generate floor plan with Gemini AI."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissAiPlanState() {
+        _uiState.update { it.copy(aiPlanState = AiPlanUiState.Idle) }
+    }
+
+    fun sendArchitectChatMessage(message: String) {
+        val trimmed = message.trim()
+        if (trimmed.isEmpty()) return
+        if (_uiState.value.chatState is AiTextUiState.Loading ||
+            _uiState.value.chatState is AiTextUiState.Streaming
+        ) return
+
+        val priorHistory = _uiState.value.chatMessages
+        val projectSnapshot = _uiState.value.project
+        _uiState.update {
+            it.copy(
+                chatMessages = it.chatMessages + AiChatMessage(isUser = true, text = trimmed),
+                chatState = AiTextUiState.Loading
+            )
+        }
+
+        viewModelScope.launch {
+            try {
+                val reply = geminiService.streamArchitectChat(
+                    project = projectSnapshot,
+                    history = priorHistory,
+                    userMessage = trimmed,
+                    onChunk = { accumulated ->
+                        _uiState.update { it.copy(chatState = AiTextUiState.Streaming(accumulated)) }
+                    }
+                )
+                if (reply.isNotBlank()) {
+                    _uiState.update {
+                        it.copy(
+                            chatMessages = it.chatMessages + AiChatMessage(isUser = false, text = reply),
+                            chatState = AiTextUiState.Success(reply)
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(chatState = AiTextUiState.Error("Gemini returned an empty response."))
+                    }
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Gemini architect chat timed out", e)
+                _uiState.update {
+                    it.copy(chatState = AiTextUiState.Error("Request timed out. Please try again."))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Gemini architect chat failed", e)
+                _uiState.update {
+                    it.copy(
+                        chatState = AiTextUiState.Error(
+                            e.localizedMessage ?: "Gemini chat failed. Check connection and try again."
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearArchitectChat() {
+        _uiState.update { it.copy(chatMessages = emptyList(), chatState = AiTextUiState.Idle) }
+    }
+
+    fun runAiVastuAudit() {
+        if (_uiState.value.aiAuditState is AiTextUiState.Loading ||
+            _uiState.value.aiAuditState is AiTextUiState.Streaming
+        ) return
+
+        val projectSnapshot = _uiState.value.project
+        _uiState.update { it.copy(aiAuditState = AiTextUiState.Loading) }
+
+        viewModelScope.launch {
+            try {
+                val result = geminiService.streamVastuAudit(
+                    project = projectSnapshot,
+                    onChunk = { accumulated ->
+                        _uiState.update { it.copy(aiAuditState = AiTextUiState.Streaming(accumulated)) }
+                    }
+                )
+                if (result.isNotBlank()) {
+                    _uiState.update { it.copy(aiAuditState = AiTextUiState.Success(result)) }
+                } else {
+                    _uiState.update {
+                        it.copy(aiAuditState = AiTextUiState.Error("Gemini returned an empty Vastu report."))
+                    }
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Gemini Vastu audit timed out", e)
+                _uiState.update {
+                    it.copy(aiAuditState = AiTextUiState.Error("Audit timed out. Please try again."))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Gemini Vastu audit failed", e)
+                _uiState.update {
+                    it.copy(
+                        aiAuditState = AiTextUiState.Error(
+                            e.localizedMessage ?: "Failed to run AI Vastu audit."
+                        )
+                    )
+                }
+            }
+        }
     }
 
     fun notifyMessage(message: String) {
