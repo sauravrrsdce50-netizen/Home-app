@@ -1,0 +1,1671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#0f172a" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Auro Design" />
+<link rel="manifest" href="./manifest.json" />
+<link rel="icon" type="image/png" href="./icons/icon-192.png" />
+<link rel="apple-touch-icon" href="./icons/icon-512.png" />
+<title>Auro Design (औरो डिज़ाइन) — 2D/3D House Planner</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  :root {
+    --bg: #0b1220;
+    --panel: #111a2e;
+    --panel2: #17233d;
+    --border: #243454;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #f59e0b;
+    --accent2: #38bdf8;
+    --success: #22c55e;
+    --danger: #ef4444;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
+  }
+  .app-shell {
+    display: flex; flex-direction: column; height: 100vh; height: 100dvh;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  /* Header */
+  header {
+    height: 54px; flex-shrink: 0;
+    background: linear-gradient(90deg, #0f172a, #172554);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 12px; gap: 8px; z-index: 30;
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 800; letter-spacing: 0.3px; }
+  .brand-logo {
+    width: 32px; height: 32px; border-radius: 8px;
+    background: linear-gradient(135deg, #f59e0b, #38bdf8);
+    display: grid; place-items: center; color: #0f172a; font-weight: 900; font-size: 14px;
+    box-shadow: 0 2px 10px rgba(245,158,11,0.35);
+  }
+  .brand-sub { font-size: 11px; color: var(--accent2); font-weight: 500; display: block; line-height: 1; }
+  .hdr-actions { display: flex; align-items: center; gap: 6px; }
+  .btn {
+    border: 1px solid var(--border); background: var(--panel2); color: var(--text);
+    padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    transition: all 0.15s ease; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--accent2); background: #1e2f52; }
+  .btn.primary { background: linear-gradient(135deg, #f59e0b, #d97706); color: #0b1220; border: none; }
+  .btn.sky { background: linear-gradient(135deg, #38bdf8, #0284c7); color: #0b1220; border: none; }
+  .btn.danger { background: rgba(239,68,68,0.16); border-color: rgba(239,68,68,0.45); color: #fca5a5; }
+  .btn.sm { padding: 4px 8px; font-size: 11px; }
+  .btn.icon-only { padding: 6px 8px; }
+  #installAppBtn { display: none; background: linear-gradient(135deg, #22c55e, #16a34a); color: #052e16; border: none; }
+
+  /* Desktop Tabs in Header / Mobile Bottom Nav */
+  .nav-tabs {
+    display: flex; gap: 4px; background: rgba(15,23,42,0.7);
+    padding: 4px; border-radius: 10px; border: 1px solid var(--border);
+  }
+  .nav-tab {
+    border: none; background: transparent; color: var(--muted);
+    padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: 0.15s;
+  }
+  .nav-tab.active { background: var(--accent); color: #0f172a; }
+
+  /* Main Workspace */
+  .main-area { flex: 1; position: relative; overflow: hidden; display: flex; }
+  .tab-view { display: none; width: 100%; height: 100%; overflow: hidden; }
+  .tab-view.active { display: flex; }
+
+  /* Studio Layout (Tab 1) */
+  .studio-layout { display: flex; width: 100%; height: 100%; position: relative; }
+  .sidebar {
+    width: 245px; flex-shrink: 0; background: var(--panel);
+    border-right: 1px solid var(--border); display: flex; flex-direction: column;
+    overflow-y: auto; z-index: 20;
+  }
+  .inspector {
+    width: 270px; flex-shrink: 0; background: var(--panel);
+    border-left: 1px solid var(--border); display: flex; flex-direction: column;
+    overflow-y: auto; z-index: 20;
+  }
+  .sec { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .sec-title {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 0.7px;
+    color: var(--accent2); font-weight: 700; margin-bottom: 8px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  label.fld { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); }
+  input[type="text"], input[type="number"], select, textarea {
+    width: 100%; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px;
+    padding: 6px 8px; font-size: 12px; outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--accent2); }
+
+  /* Block Library Chips */
+  .lib-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .lib-item {
+    background: var(--panel2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 7px; cursor: pointer; display: flex; align-items: center; gap: 6px;
+    font-size: 11px; font-weight: 600; color: var(--text); text-align: left;
+  }
+  .lib-item:hover { border-color: var(--accent); transform: translateY(-1px); }
+  .swatch { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+
+  /* Center Canvas Container */
+  .canvas-col { flex: 1; display: flex; flex-direction: column; position: relative; min-width: 0; background: #070d18; }
+  .toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+    padding: 6px 10px; background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  .canvas-wrap {
+    flex: 1; position: relative; overflow: hidden; touch-action: none;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #planSvg { width: 100%; height: 100%; display: block; user-select: none; touch-action: none; }
+  .status-bar {
+    height: 28px; padding: 0 12px; background: var(--panel); border-top: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--muted);
+  }
+
+  /* Quick Start / Requirements Tab */
+  .scroll-view { flex: 1; overflow-y: auto; padding: 16px; width: 100%; }
+  .container { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px;
+  }
+  .card h3 { margin: 0 0 10px 0; font-size: 15px; color: var(--accent); display: flex; align-items: center; gap: 8px; }
+  .chip-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip {
+    background: var(--panel2); border: 1px solid var(--border); color: var(--text);
+    padding: 5px 10px; border-radius: 999px; font-size: 12px; cursor: pointer;
+  }
+  .chip:hover, .chip.active { background: rgba(56,189,248,0.2); border-color: var(--accent2); color: #e0f2fe; }
+
+  /* 3D View */
+  .view3d-wrap { position: relative; width: 100%; height: 100%; background: #0b1220; }
+  #threeCanvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  .overlay-controls {
+    position: absolute; top: 10px; left: 10px; right: 10px;
+    display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; z-index: 10;
+  }
+  .overlay-controls > * { pointer-events: auto; }
+  .pill-panel {
+    background: rgba(15,23,42,0.88); backdrop-filter: blur(8px);
+    border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px;
+    display: flex; align-items: center; gap: 8px; font-size: 12px;
+  }
+
+  /* Elevation View */
+  .elev-wrap { display: flex; flex-direction: column; width: 100%; height: 100%; }
+  .elev-stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 14px; overflow: auto; background: #070d18; }
+  #elevSvg { max-width: 100%; max-height: 100%; border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,0.5); }
+
+  /* Report Tables */
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--accent2); font-size: 11px; text-transform: uppercase; }
+  .badge { padding: 2px 7px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .badge.ok { background: rgba(34,197,94,0.2); color: #86efac; }
+  .badge.warn { background: rgba(245,158,11,0.2); color: #fde68a; }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .kpi { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+  .kpi .lbl { font-size: 11px; color: var(--muted); }
+  .kpi .val { font-size: 18px; font-weight: 800; color: var(--accent); margin-top: 3px; }
+
+  /* Mobile Bottom Nav & Drawers */
+  .mobile-nav { display: none; }
+  .mobile-drawer-btns { display: none; }
+  .drawer-close { display: none; }
+
+  @media (max-width: 900px) {
+    .nav-tabs { display: none; }
+    .mobile-nav {
+      display: grid; grid-template-columns: repeat(5, 1fr);
+      background: var(--panel); border-top: 1px solid var(--border);
+      height: 56px; flex-shrink: 0; z-index: 40;
+    }
+    .mobile-nav button {
+      border: none; background: transparent; color: var(--muted);
+      font-size: 10px; font-weight: 700; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 3px; cursor: pointer;
+    }
+    .mobile-nav button.active { color: var(--accent); background: rgba(245,158,11,0.08); }
+    .mobile-drawer-btns { display: inline-flex; gap: 5px; }
+    .sidebar, .inspector {
+      position: fixed; top: 54px; bottom: 56px; width: 84vw; max-width: 310px;
+      transform: translateX(-110%); transition: transform 0.22s ease;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.7);
+    }
+    .inspector { left: auto; right: 0; transform: translateX(110%); }
+    .sidebar.open { transform: translateX(0); left: 0; }
+    .inspector.open { transform: translateX(0); }
+    .drawer-close { display: inline-flex; }
+    .brand-sub { display: none; }
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 70px; left: 50%; transform: translateX(-50%);
+    background: #1e293b; border: 1px solid var(--accent2); color: #fff;
+    padding: 8px 14px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    z-index: 100; opacity: 0; pointer-events: none; transition: opacity 0.2s;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <header>
+    <div class="brand">
+      <div class="brand-logo">AD</div>
+      <div>
+        <span id="appTitle">Auro Design</span>
+        <span class="brand-sub" id="appSub">2D Block Studio &bull; 3D House Planner</span>
+      </div>
+    </div>
+
+    <div class="nav-tabs" id="desktopTabs">
+      <button class="nav-tab active" data-tab="studio" data-en="2D Block Studio" data-hi="2D ब्लॉक स्टूडियो">2D Block Studio</button>
+      <button class="nav-tab" data-tab="quick" data-en="Quick Start / AI" data-hi="क्विक स्टार्ट">Quick Start / AI</button>
+      <button class="nav-tab" data-tab="view3d" data-en="3D Live Model" data-hi="3D मॉडल">3D Live Model</button>
+      <button class="nav-tab" data-tab="elevation" data-en="Front Elevation" data-hi="फ्रंट एलिवेशन">Front Elevation</button>
+      <button class="nav-tab" data-tab="report" data-en="Vastu &amp; Cost" data-hi="वास्तु व खर्च">Vastu &amp; Cost</button>
+    </div>
+
+    <div class="hdr-actions">
+      <button class="btn" id="installAppBtn">Install App</button>
+      <button class="btn sm" id="langBtn">EN / हिंदी</button>
+    </div>
+  </header>
+
+  <div class="main-area">
+    <!-- TAB 1: 2D BLOCK STUDIO -->
+    <div class="tab-view active" id="tab-studio">
+      <div class="studio-layout">
+        <!-- Left Sidebar: Plot & Block Library -->
+        <aside class="sidebar" id="leftDrawer">
+          <div class="sec">
+            <div class="sec-title">
+              <span>Plot Setup</span>
+              <button class="btn sm drawer-close" onclick="toggleDrawer('left')">Done</button>
+            </div>
+            <div class="grid-2">
+              <label class="fld">Width (<span class="uLbl">ft</span>)<input type="number" id="plotW" value="20" min="5" max="500" step="0.5"></label>
+              <label class="fld">Length (<span class="uLbl">ft</span>)<input type="number" id="plotL" value="40" min="5" max="500" step="0.5"></label>
+            </div>
+            <div class="grid-3" style="margin-top:6px;">
+              <button class="btn sm" id="swapWLBtn">Swap W&harr;L</button>
+              <button class="btn sm" id="unitBtn">Unit: ft</button>
+              <select id="facingSel">
+                <option value="East">East</option>
+                <option value="North">North</option>
+                <option value="West">West</option>
+                <option value="South">South</option>
+              </select>
+            </div>
+            <div class="grid-2" style="margin-top:6px;">
+              <label class="fld">Floors
+                <select id="floorsSel">
+                  <option value="1">Ground (G)</option>
+                  <option value="2" selected>G + 1</option>
+                  <option value="3">G + 2</option>
+                  <option value="4">G + 3</option>
+                </select>
+              </label>
+              <label class="fld">Edit Floor
+                <select id="activeFloorSel"></select>
+              </label>
+            </div>
+            <button class="btn sm sky" style="width:100%;margin-top:6px;justify-content:center;" id="copyFloorBtn">Copy Ground &rarr; Current Floor</button>
+          </div>
+
+          <div class="sec">
+            <div class="sec-title"><span>Tap to Add Block</span></div>
+            <div class="lib-grid" id="blockLibrary"></div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-title"><span>Project File</span></div>
+            <div class="grid-2">
+              <button class="btn sm" id="saveJsonBtn">Save JSON</button>
+              <button class="btn sm" id="loadJsonBtn">Load JSON</button>
+              <input type="file" id="jsonFileInput" accept=".json" style="display:none" />
+            </div>
+            <button class="btn sm danger" style="width:100%;margin-top:6px;justify-content:center;" id="clearFloorBtn">Clear Current Floor</button>
+          </div>
+        </aside>
+
+        <!-- Center 2D CAD Canvas -->
+        <main class="canvas-col">
+          <div class="toolbar">
+            <div class="mobile-drawer-btns">
+              <button class="btn sm primary" onclick="toggleDrawer('left')">+ Blocks</button>
+              <button class="btn sm sky" onclick="toggleDrawer('right')">Edit</button>
+            </div>
+            <button class="btn sm" id="undoBtn" title="Undo">&#8630; Undo</button>
+            <button class="btn sm" id="redoBtn" title="Redo">&#8631; Redo</button>
+            <select id="snapSel" style="width:auto;padding:4px 6px;font-size:11px;">
+              <option value="0.5" selected>Snap 0.5 ft</option>
+              <option value="1">Snap 1 ft</option>
+              <option value="0.25">Snap 0.25 ft</option>
+              <option value="0">Free Snap</option>
+            </select>
+            <button class="btn sm" id="themeBtn">Blueprint</button>
+            <button class="btn sm" id="vastuBtn">Vastu Grid</button>
+            <button class="btn sm" id="fitBtn">Fit</button>
+            <button class="btn sm" id="exportPngBtn">PNG</button>
+            <button class="btn sm" id="exportSvgBtn">SVG</button>
+            <button class="btn sm" onclick="window.print()">Print</button>
+          </div>
+
+          <div class="canvas-wrap" id="canvasWrap">
+            <svg id="planSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+          </div>
+
+          <div class="status-bar">
+            <span id="statusPlot">Plot: 20 &times; 40 ft (800 sq.ft)</span>
+            <span id="statusSel">Tap any block to drag, resize or edit</span>
+          </div>
+        </main>
+
+        <!-- Right Sidebar: Block Inspector -->
+        <aside class="inspector" id="rightDrawer">
+          <div class="sec">
+            <div class="sec-title">
+              <span>Block Inspector</span>
+              <button class="btn sm drawer-close" onclick="toggleDrawer('right')">Done</button>
+            </div>
+            <div id="noSelMsg" style="font-size:12px;color:var(--muted);line-height:1.5;">
+              Select any block on the 2D plan to customize its name, X/Y coordinates, width, length, rotation, color, doors, windows, split, or duplicate.
+            </div>
+            <div id="inspectorForm" style="display:none;flex-direction:column;gap:8px;">
+              <label class="fld">Label / Name<input type="text" id="insName"></label>
+              <div class="grid-2">
+                <label class="fld">Type
+                  <select id="insType"></select>
+                </label>
+                <label class="fld">Color<input type="color" id="insColor" style="height:30px;padding:2px;"></label>
+              </div>
+              <div class="grid-2">
+                <label class="fld">X (<span class="uLbl">ft</span>)<input type="number" id="insX" step="0.25"></label>
+                <label class="fld">Y (<span class="uLbl">ft</span>)<input type="number" id="insY" step="0.25"></label>
+              </div>
+              <div class="grid-2">
+                <label class="fld">Width (<span class="uLbl">ft</span>)<input type="number" id="insW" step="0.25" min="0.5"></label>
+                <label class="fld">Length (<span class="uLbl">ft</span>)<input type="number" id="insH" step="0.25" min="0.5"></label>
+              </div>
+              <div class="grid-2">
+                <label class="fld">Wall Thickness
+                  <select id="insWall">
+                    <option value="0.75">9" Outer Wall</option>
+                    <option value="0.38">4.5" Partition</option>
+                    <option value="0">0" Open</option>
+                  </select>
+                </label>
+                <label class="fld">Door Side
+                  <select id="insDoor">
+                    <option value="none">None</option>
+                    <option value="bottom">Bottom (Front)</option>
+                    <option value="top">Top (Back)</option>
+                    <option value="left">Left</option>
+                    <option value="right">Right</option>
+                  </select>
+                </label>
+              </div>
+              <label class="fld">Window Side
+                <select id="insWin">
+                  <option value="none">None</option>
+                  <option value="bottom">Bottom (Front)</option>
+                  <option value="top">Top (Back)</option>
+                  <option value="left">Left</option>
+                  <option value="right">Right</option>
+                </select>
+              </label>
+              <div class="grid-2">
+                <button class="btn sm" id="insSwapBtn">Swap W&harr;L</button>
+                <button class="btn sm" id="insDupBtn">Duplicate</button>
+                <button class="btn sm" id="insSplitVBtn">Split Left/Right</button>
+                <button class="btn sm" id="insSplitHBtn">Split Top/Bot</button>
+              </div>
+              <div class="grid-2">
+                <button class="btn sm" id="insLockBtn">Lock / Unlock</button>
+                <button class="btn sm danger" id="insDelBtn">Delete Block</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sec">
+            <div class="sec-title"><span>Blocks on Floor (<span id="blkCount">0</span>)</span></div>
+            <div id="blockList" style="display:flex;flex-direction:column;gap:4px;"></div>
+          </div>
+        </aside>
+      </div>
+    </div>
+
+    <!-- TAB 2: QUICK START / REQUIREMENTS -->
+    <div class="tab-view" id="tab-quick">
+      <div class="scroll-view">
+        <div class="container">
+          <div class="card">
+            <h3>Quick Presets (Any Plot Ratio)</h3>
+            <div class="chip-row">
+              <button class="chip" onclick="applyPreset(20,40,'2BHK + Parking')">20 &times; 40 ft (Standard)</button>
+              <button class="chip" onclick="applyPreset(12,40,'Narrow 1BHK + Stair')">12 &times; 40 ft (Narrow)</button>
+              <button class="chip" onclick="applyPreset(50,7,'Wide Strip 50x7')">50 &times; 7 ft (Wide Strip)</button>
+              <button class="chip" onclick="applyPreset(26,30,'2BHK Square')">26 &times; 30 ft (Square)</button>
+              <button class="chip" onclick="applyPreset(30,50,'3BHK Duplex')">30 &times; 50 ft (Duplex)</button>
+              <button class="chip" onclick="applyPreset(40,60,'4BHK Villa')">40 &times; 60 ft (Villa)</button>
+              <button class="chip" onclick="startBlank()">Blank Canvas</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Write Your Custom Requirements (Stair Position, Rooms, Shop, Parking...)</h3>
+            <div class="grid-2" style="margin-bottom:8px;">
+              <label class="fld">Staircase Position
+                <select id="reqStairPos">
+                  <option value="front-left">Front Left (External / Rent Friendly)</option>
+                  <option value="front-right">Front Right (External / Rent Friendly)</option>
+                  <option value="mid-left">Middle Left</option>
+                  <option value="mid-right">Middle Right</option>
+                  <option value="back-left">Back Left</option>
+                  <option value="back-right">Back Right</option>
+                </select>
+              </label>
+              <label class="fld">Bedrooms
+                <select id="reqBeds">
+                  <option value="1">1 Bedroom</option>
+                  <option value="2" selected>2 Bedrooms</option>
+                  <option value="3">3 Bedrooms</option>
+                  <option value="4">4 Bedrooms</option>
+                </select>
+              </label>
+            </div>
+            <textarea id="reqText" rows="3" placeholder="Example: 20x40 East facing, external staircase at front right, car parking, front shop, puja room in North-East, modular kitchen, 2 bedrooms with attached toilet..."></textarea>
+            <div class="chip-row">
+              <button class="chip" onclick="addReqChip('External Staircase at Front Right')">+ External Stair (Front Right)</button>
+              <button class="chip" onclick="addReqChip('Front Commercial Shop')">+ Front Shop</button>
+              <button class="chip" onclick="addReqChip('Car Parking Porch')">+ Car Parking</button>
+              <button class="chip" onclick="addReqChip('Puja Room in North-East')">+ Puja Room (NE)</button>
+              <button class="chip" onclick="addReqChip('OTS Ventilation Duct')">+ OTS Duct</button>
+              <button class="chip" onclick="addReqChip('Front Balcony')">+ Front Balcony</button>
+            </div>
+            <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
+              <button class="btn primary" id="genCustomBtn">Generate Editable Blocks &rarr;</button>
+              <button class="btn sky" id="voiceBtn">&#127908; Voice Input</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: 3D LIVE MODEL -->
+    <div class="tab-view" id="tab-view3d">
+      <div class="view3d-wrap">
+        <div class="overlay-controls">
+          <div class="pill-panel">
+            <button class="btn sm primary" id="animateBuildBtn">&#9654; Animate Build</button>
+            <button class="btn sm" id="lightingBtn">Warm Dusk LED</button>
+            <select id="palette3dSel" style="width:auto;padding:4px 6px;font-size:11px;">
+              <option value="lightblue" selected>Light Blue &amp; Concrete</option>
+              <option value="concrete">Concrete Dusk</option>
+              <option value="ivory">Warm Ivory</option>
+              <option value="slate">Modern Slate</option>
+            </select>
+          </div>
+          <div class="pill-panel">
+            <span style="font-size:11px;color:var(--muted);">Floor Cutaway:</span>
+            <input type="range" id="cutawaySlider" min="1" max="4" step="0.05" value="4" style="width:110px;">
+          </div>
+        </div>
+        <canvas id="threeCanvas"></canvas>
+      </div>
+    </div>
+
+    <!-- TAB 4: FRONT ELEVATION -->
+    <div class="tab-view" id="tab-elevation">
+      <div class="elev-wrap">
+        <div class="toolbar">
+          <button class="btn sm primary" id="elevModeBtn">Mode: Warm Dusk LED</button>
+          <select id="elevPaletteSel" style="width:auto;padding:4px 6px;font-size:11px;">
+            <option value="lightblue" selected>Light Blue Finish</option>
+            <option value="concrete">Concrete Grey</option>
+            <option value="ivory">Warm Cream</option>
+          </select>
+          <button class="btn sm" id="exportElevBtn">Export Elevation PNG</button>
+        </div>
+        <div class="elev-stage">
+          <svg id="elevSvg" viewBox="0 0 900 540" width="900" height="540" xmlns="http://www.w3.org/2000/svg"></svg>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 5: VASTU, RCC & COST REPORT -->
+    <div class="tab-view" id="tab-report">
+      <div class="scroll-view">
+        <div class="container">
+          <div class="kpi-grid" id="reportKpis"></div>
+
+          <div class="card">
+            <h3>Construction Cost Estimator (&#8377; Lakhs)</h3>
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+              <label class="fld" style="min-width:220px;">Rate per Sq. Ft. (&#8377; <span id="rateVal">1650</span>)
+                <input type="range" id="rateSlider" min="1100" max="3200" step="50" value="1650">
+              </label>
+              <span style="font-size:12px;color:var(--muted);">Basic: &#8377;1300 &bull; Standard: &#8377;1650 &bull; Premium: &#8377;2400+</span>
+            </div>
+            <div id="costTable"></div>
+          </div>
+
+          <div class="card">
+            <h3>RCC Structural &amp; Material Takeoff</h3>
+            <div id="materialTable"></div>
+          </div>
+
+          <div class="card">
+            <h3>Live Vastu Analyzer (From Your Actual Blocks)</h3>
+            <div id="vastuTable"></div>
+          </div>
+
+          <div class="card">
+            <h3>Room Area Schedule</h3>
+            <div id="areaTable"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-nav" id="mobileTabs">
+    <button class="active" data-tab="studio"><span>&#9638;</span><span>2D Studio</span></button>
+    <button data-tab="quick"><span>&#9889;</span><span>Quick AI</span></button>
+    <button data-tab="view3d"><span>&#9645;</span><span>3D View</span></button>
+    <button data-tab="elevation"><span>&#127968;</span><span>Elevation</span></button>
+    <button data-tab="report"><span>&#128202;</span><span>Report</span></button>
+  </nav>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ===================== PWA INSTALL & SERVICE WORKER =====================
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredPrompt = e;
+  document.getElementById('installAppBtn').style.display = 'inline-flex';
+});
+document.getElementById('installAppBtn').addEventListener('click', async () => {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  await deferredPrompt.userChoice;
+  deferredPrompt = null;
+  document.getElementById('installAppBtn').style.display = 'none';
+});
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+
+// ===================== BLOCK CATALOG & STATE =====================
+const BLOCK_TYPES = [
+  { type: 'bedroom', label: 'Bedroom', color: '#3b82f6', w: 10, h: 11 },
+  { type: 'master', label: 'Master Bed', color: '#2563eb', w: 12, h: 12 },
+  { type: 'living', label: 'Living Hall', color: '#0ea5e9', w: 12, h: 14 },
+  { type: 'kitchen', label: 'Kitchen', color: '#f97316', w: 8, h: 10 },
+  { type: 'dining', label: 'Dining', color: '#eab308', w: 9, h: 10 },
+  { type: 'bath', label: 'Bath / Toilet', color: '#06b6d4', w: 5, h: 7 },
+  { type: 'stair', label: 'Staircase', color: '#a855f7', w: 7, h: 11 },
+  { type: 'parking', label: 'Parking/Porch', color: '#64748b', w: 10, h: 14 },
+  { type: 'puja', label: 'Puja Room', color: '#f59e0b', w: 5, h: 6 },
+  { type: 'balcony', label: 'Balcony', color: '#10b981', w: 10, h: 4 },
+  { type: 'shop', label: 'Shop', color: '#ec4899', w: 10, h: 12 },
+  { type: 'office', label: 'Study/Office', color: '#6366f1', w: 9, h: 10 },
+  { type: 'store', label: 'Store Room', color: '#84cc16', w: 6, h: 6 },
+  { type: 'ots', label: 'OTS / Duct', color: '#94a3b8', w: 4, h: 5 },
+  { type: 'column', label: 'RCC Column', color: '#ef4444', w: 1, h: 1 },
+  { type: 'gate', label: 'Main Gate', color: '#fbbf24', w: 8, h: 1 }
+];
+
+let state = {
+  lang: 'en',
+  unit: 'ft',
+  plotW: 20,
+  plotL: 40,
+  facing: 'East',
+  floors: 2,
+  activeFloor: 0,
+  blueprint: false,
+  showVastu: false,
+  snap: 0.5,
+  selectedId: null,
+  dusk3d: true,
+  palette3d: 'lightblue',
+  elevDusk: true,
+  elevPalette: 'lightblue',
+  ratePerSqft: 1650,
+  floorBlocks: [[], [], [], []]
+};
+
+let historyStack = [];
+let redoStack = [];
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+function uid() { return 'b_' + Math.random().toString(36).slice(2, 9); }
+
+function saveHistory() {
+  historyStack.push(JSON.stringify(state.floorBlocks));
+  if (historyStack.length > 40) historyStack.shift();
+  redoStack = [];
+  autoSave();
+}
+
+function autoSave() {
+  try { localStorage.setItem('auro_design_state_v1', JSON.stringify(state)); } catch (e) {}
+}
+
+function loadAutoSave() {
+  try {
+    const raw = localStorage.getItem('auro_design_state_v1');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.floorBlocks && parsed.plotW) {
+        state = Object.assign(state, parsed);
+        return true;
+      }
+    }
+  } catch (e) {}
+  return false;
+}
+
+// ===================== DEFAULT / CUSTOM PLAN GENERATOR =====================
+function generateDefaultPlan(W, L, opts = {}) {
+  const blocks = [];
+  const stairPos = opts.stairPos || 'front-right';
+  const beds = opts.beds || 2;
+  const wantShop = !!opts.shop;
+  const wantParking = opts.parking !== false;
+  const wantPuja = !!opts.puja;
+  const wantOts = !!opts.ots;
+
+  const snap = (v) => Math.max(1, Math.round(v * 2) / 2);
+
+  // Extreme wide shallow strip (e.g. 50 x 7)
+  if (W / L >= 2.2) {
+    const segW = snap(W / (beds + 2));
+    let cx = 0;
+    const stW = Math.min(7, snap(W * 0.14));
+    blocks.push({ id: uid(), type: 'stair', label: 'Staircase', color: '#a855f7', x: 0, y: 0, w: stW, h: L, wall: 0.75, door: 'bottom', win: 'none', locked: false });
+    cx += stW;
+    const kitW = snap(Math.min(10, (W - cx) * 0.22));
+    blocks.push({ id: uid(), type: 'kitchen', label: 'Kitchen', color: '#f97316', x: cx, y: 0, w: kitW, h: L, wall: 0.38, door: 'bottom', win: 'top', locked: false });
+    cx += kitW;
+    const bathW = snap(Math.min(5, (W - cx) * 0.14));
+    blocks.push({ id: uid(), type: 'bath', label: 'Toilet', color: '#06b6d4', x: cx, y: 0, w: bathW, h: L, wall: 0.38, door: 'bottom', win: 'top', locked: false });
+    cx += bathW;
+    const rem = W - cx;
+    const hallW = snap(rem * 0.38);
+    blocks.push({ id: uid(), type: 'living', label: 'Living Hall', color: '#0ea5e9', x: cx, y: 0, w: hallW, h: L, wall: 0.38, door: 'bottom', win: 'bottom', locked: false });
+    cx += hallW;
+    const bedCount = Math.max(1, beds);
+    const bw = snap((W - cx) / bedCount);
+    for (let i = 0; i < bedCount; i++) {
+      const rw = i === bedCount - 1 ? +(W - cx).toFixed(2) : bw;
+      if (rw >= 2) {
+        blocks.push({ id: uid(), type: i === 0 ? 'master' : 'bedroom', label: i === 0 ? 'Master Bed' : 'Bedroom ' + (i + 1), color: i === 0 ? '#2563eb' : '#3b82f6', x: cx, y: 0, w: rw, h: L, wall: 0.75, door: 'bottom', win: 'bottom', locked: false });
+        cx += rw;
+      }
+    }
+    return blocks;
+  }
+
+  // Standard / Narrow / Villa layout
+  const frontH = snap(Math.min(L * 0.30, 14));
+  const backH = snap(Math.min(L * 0.32, 13));
+  const midH = +(L - frontH - backH).toFixed(2);
+  const stW = snap(Math.min(Math.max(W * 0.32, 6), 8));
+
+  // Staircase placement
+  let sx = 0, sy = L - frontH, sh = frontH;
+  if (stairPos === 'front-right') { sx = W - stW; sy = L - frontH; }
+  else if (stairPos === 'front-left') { sx = 0; sy = L - frontH; }
+  else if (stairPos === 'mid-left') { sx = 0; sy = backH; sh = Math.min(midH, 11); }
+  else if (stairPos === 'mid-right') { sx = W - stW; sy = backH; sh = Math.min(midH, 11); }
+  else if (stairPos === 'back-left') { sx = 0; sy = 0; sh = backH; }
+  else { sx = W - stW; sy = 0; sh = backH; }
+
+  blocks.push({ id: uid(), type: 'stair', label: 'Staircase', color: '#a855f7', x: +sx.toFixed(2), y: +sy.toFixed(2), w: stW, h: +sh.toFixed(2), wall: 0.75, door: 'bottom', win: 'none', locked: false });
+
+  // Front zone
+  const frontRemW = +(W - (stairPos.startsWith('front') ? stW : 0)).toFixed(2);
+  const frontStartX = stairPos === 'front-left' ? stW : 0;
+  if (frontRemW >= 4) {
+    if (wantShop) {
+      const shW = wantParking && frontRemW >= 12 ? snap(frontRemW * 0.5) : frontRemW;
+      blocks.push({ id: uid(), type: 'shop', label: 'Shop', color: '#ec4899', x: frontStartX, y: L - frontH, w: shW, h: frontH, wall: 0.75, door: 'bottom', win: 'bottom', locked: false });
+      if (frontRemW - shW >= 4) {
+        blocks.push({ id: uid(), type: 'parking', label: 'Parking', color: '#64748b', x: frontStartX + shW, y: L - frontH, w: +(frontRemW - shW).toFixed(2), h: frontH, wall: 0, door: 'bottom', win: 'none', locked: false });
+      }
+    } else if (wantParking) {
+      blocks.push({ id: uid(), type: 'parking', label: 'Parking / Porch', color: '#64748b', x: frontStartX, y: L - frontH, w: frontRemW, h: frontH, wall: 0, door: 'bottom', win: 'none', locked: false });
+    } else {
+      blocks.push({ id: uid(), type: 'living', label: 'Drawing Room', color: '#0ea5e9', x: frontStartX, y: L - frontH, w: frontRemW, h: frontH, wall: 0.75, door: 'bottom', win: 'bottom', locked: false });
+    }
+  }
+
+  // Back zone: Bedrooms
+  const backRemW = +(W - (stairPos.startsWith('back') ? stW : 0)).toFixed(2);
+  const backStartX = stairPos === 'back-left' ? stW : 0;
+  const backBeds = backRemW >= 18 && beds >= 2 ? 2 : 1;
+  const bw = snap(backRemW / backBeds);
+  for (let i = 0; i < backBeds; i++) {
+    const rw = i === backBeds - 1 ? +(backRemW - bw * i).toFixed(2) : bw;
+    blocks.push({ id: uid(), type: i === 0 ? 'master' : 'bedroom', label: i === 0 ? 'Master Bed' : 'Bedroom 2', color: i === 0 ? '#2563eb' : '#3b82f6', x: +(backStartX + bw * i).toFixed(2), y: 0, w: rw, h: backH, wall: 0.75, door: 'bottom', win: 'top', locked: false });
+  }
+
+  // Middle zone: Kitchen, Bath, Living Hall (+ Puja / OTS / Extra Bed)
+  if (midH >= 4) {
+    const midStartX = stairPos === 'mid-left' ? stW : 0;
+    const midW = +(W - (stairPos.startsWith('mid') ? stW : 0)).toFixed(2);
+    const kitW = snap(Math.min(midW * 0.36, 9));
+    const bathH = snap(Math.min(midH * 0.42, 6));
+    const kitH = +(midH - bathH).toFixed(2);
+    blocks.push({ id: uid(), type: 'kitchen', label: 'Kitchen', color: '#f97316', x: midStartX, y: backH, w: kitW, h: Math.max(4, kitH), wall: 0.38, door: 'right', win: 'left', locked: false });
+    blocks.push({ id: uid(), type: 'bath', label: 'Bath / WC', color: '#06b6d4', x: midStartX, y: +(backH + Math.max(4, kitH)).toFixed(2), w: kitW, h: Math.max(3, +(midH - Math.max(4, kitH)).toFixed(2)), wall: 0.38, door: 'right', win: 'left', locked: false });
+
+    const hallX = +(midStartX + kitW).toFixed(2);
+    const hallW = +(midW - kitW).toFixed(2);
+    if (wantPuja && hallW >= 10) {
+      const pW = snap(Math.min(4.5, hallW * 0.32));
+      const pH = snap(Math.min(5, midH * 0.4));
+      blocks.push({ id: uid(), type: 'puja', label: 'Puja', color: '#f59e0b', x: +(hallX + hallW - pW).toFixed(2), y: backH, w: pW, h: pH, wall: 0.38, door: 'left', win: 'none', locked: false });
+      blocks.push({ id: uid(), type: 'living', label: 'Living / Dining', color: '#0ea5e9', x: hallX, y: backH, w: +(hallW - pW).toFixed(2), h: midH, wall: 0.38, door: 'bottom', win: 'right', locked: false });
+    } else if (hallW >= 4) {
+      blocks.push({ id: uid(), type: 'living', label: 'Living / Dining', color: '#0ea5e9', x: hallX, y: backH, w: hallW, h: midH, wall: 0.38, door: 'bottom', win: 'right', locked: false });
+    }
+    if (wantOts && midW >= 14) {
+      blocks.push({ id: uid(), type: 'ots', label: 'OTS', color: '#94a3b8', x: +(W - 4).toFixed(2), y: +(backH + midH - 4).toFixed(2), w: 4, h: 4, wall: 0.38, door: 'none', win: 'none', locked: false });
+    }
+  }
+
+  // Main Gate
+  blocks.push({ id: uid(), type: 'gate', label: 'Main Gate', color: '#fbbf24', x: +(frontStartX + Math.max(0, frontRemW - 8) / 2).toFixed(2), y: +(L - 0.8).toFixed(2), w: Math.min(8, Math.max(4, frontRemW)), h: 0.8, wall: 0, door: 'none', win: 'none', locked: false });
+  return blocks;
+}
+
+// ===================== 2D SVG CAD ENGINE =====================
+const svg = document.getElementById('planSvg');
+let viewBox = { x: -4, y: -4, w: 28, h: 48 };
+let dragState = null;
+
+function curBlocks() {
+  while (state.floorBlocks.length < 4) state.floorBlocks.push([]);
+  return state.floorBlocks[state.activeFloor];
+}
+
+function fitView() {
+  const pad = Math.max(state.plotW, state.plotL) * 0.14 + 2;
+  viewBox = { x: -pad, y: -pad, w: state.plotW + pad * 2, h: state.plotL + pad * 2 };
+  render2D();
+}
+
+function fmtDim(ftVal) {
+  if (state.unit === 'm') return (ftVal * 0.3048).toFixed(2) + 'm';
+  return (+ftVal.toFixed(2)) + "'";
+}
+
+function render2D() {
+  const W = state.plotW, L = state.plotL;
+  const dark = state.blueprint;
+  const bg = dark ? '#0a1f3d' : '#f8fafc';
+  const gridC = dark ? 'rgba(56,189,248,0.16)' : 'rgba(15,23,42,0.08)';
+  const wallStroke = dark ? '#38bdf8' : '#0f172a';
+  const textCol = dark ? '#e0f2fe' : '#0f172a';
+
+  svg.setAttribute('viewBox', `${viewBox.x} ${viewBox.y} ${viewBox.w} ${viewBox.h}`);
+  svg.style.background = bg;
+
+  let h = `<defs>
+    <pattern id="grid1" width="1" height="1" patternUnits="userSpaceOnUse">
+      <path d="M 1 0 L 0 0 0 1" fill="none" stroke="${gridC}" stroke-width="0.04"/>
+    </pattern>
+    <pattern id="grid5" width="5" height="5" patternUnits="userSpaceOnUse">
+      <rect width="5" height="5" fill="url(#grid1)"/>
+      <path d="M 5 0 L 0 0 0 5" fill="none" stroke="${gridC}" stroke-width="0.1"/>
+    </pattern>
+  </defs>`;
+
+  // Grid + Plot Boundary
+  h += `<rect x="${viewBox.x - 50}" y="${viewBox.y - 50}" width="${viewBox.w + 100}" height="${viewBox.h + 100}" fill="url(#grid5)" />`;
+  h += `<rect x="0" y="0" width="${W}" height="${L}" fill="${dark ? 'rgba(14,165,233,0.07)' : '#ffffff'}" stroke="${wallStroke}" stroke-width="0.32" />`;
+
+  // Road Label at Front (Bottom)
+  const fs = Math.max(0.65, Math.min(W, L) * 0.045);
+  h += `<text x="${W/2}" y="${L + fs * 1.9}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="${dark ? '#fbbf24' : '#334155'}">ROAD SIDE (${state.facing.toUpperCase()} FACING) &mdash; ${fmtDim(W)} &times; ${fmtDim(L)}</text>`;
+  // Outer dimension lines
+  h += `<text x="${W/2}" y="${-fs * 0.7}" text-anchor="middle" font-size="${fs*0.9}" font-weight="700" fill="${textCol}">${fmtDim(W)}</text>`;
+  h += `<text x="${-fs * 1.1}" y="${L/2}" text-anchor="middle" font-size="${fs*0.9}" font-weight="700" fill="${textCol}" transform="rotate(-90 ${-fs*1.1} ${L/2})">${fmtDim(L)}</text>`;
+
+  // Vastu 3x3 Overlay
+  if (state.showVastu) {
+    const zones = [['NW','N','NE'],['W','Center','E'],['SW','S','SE']];
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        h += `<rect x="${c*W/3}" y="${r*L/3}" width="${W/3}" height="${L/3}" fill="none" stroke="#f59e0b" stroke-width="0.12" stroke-dasharray="0.4 0.3" pointer-events="none"/>`;
+        h += `<text x="${(c+0.5)*W/3}" y="${(r+0.5)*L/3}" text-anchor="middle" font-size="${fs*1.1}" font-weight="800" fill="rgba(245,158,11,0.45)" pointer-events="none">${zones[r][c]}</text>`;
+      }
+    }
+  }
+
+  // Render Blocks
+  const blocks = curBlocks();
+  for (const b of blocks) {
+    const isSel = b.id === state.selectedId;
+    const fillOp = dark ? '0.28' : '0.22';
+    const sw = b.wall ? Math.max(0.14, b.wall * 0.35) : 0.08;
+    h += `<g data-id="${b.id}" style="cursor:${b.locked ? 'not-allowed' : 'move'}">`;
+    h += `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="${b.color}" fill-opacity="${fillOp}" stroke="${isSel ? '#f59e0b' : wallStroke}" stroke-width="${isSel ? 0.28 : sw}" />`;
+
+    // Staircase treads detail
+    if (b.type === 'stair') {
+      const steps = Math.max(4, Math.floor(Math.max(b.w, b.h) / 0.9));
+      if (b.h >= b.w) {
+        for (let i = 1; i < steps; i++) {
+          const yy = b.y + (b.h / steps) * i;
+          h += `<line x1="${b.x}" y1="${yy}" x2="${b.x + b.w}" y2="${yy}" stroke="${wallStroke}" stroke-width="0.06" opacity="0.65"/>`;
+        }
+        h += `<line x1="${b.x + b.w/2}" y1="${b.y + b.h - 0.8}" x2="${b.x + b.w/2}" y2="${b.y + 0.8}" stroke="#f59e0b" stroke-width="0.12"/>`;
+      } else {
+        for (let i = 1; i < steps; i++) {
+          const xx = b.x + (b.w / steps) * i;
+          h += `<line x1="${xx}" y1="${b.y}" x2="${xx}" y2="${b.y + b.h}" stroke="${wallStroke}" stroke-width="0.06" opacity="0.65"/>`;
+        }
+      }
+    }
+
+    // Column hatch
+    if (b.type === 'column') {
+      h += `<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="#ef4444" stroke="${wallStroke}" stroke-width="0.1"/>`;
+    }
+
+    // Door indicator
+    if (b.door && b.door !== 'none') {
+      const dw = Math.min(2.6, Math.min(b.w, b.h) * 0.45);
+      if (b.door === 'bottom') h += `<line x1="${b.x + b.w/2 - dw/2}" y1="${b.y + b.h}" x2="${b.x + b.w/2 + dw/2}" y2="${b.y + b.h}" stroke="#f59e0b" stroke-width="0.28"/>`;
+      if (b.door === 'top') h += `<line x1="${b.x + b.w/2 - dw/2}" y1="${b.y}" x2="${b.x + b.w/2 + dw/2}" y2="${b.y}" stroke="#f59e0b" stroke-width="0.28"/>`;
+      if (b.door === 'left') h += `<line x1="${b.x}" y1="${b.y + b.h/2 - dw/2}" x2="${b.x}" y2="${b.y + b.h/2 + dw/2}" stroke="#f59e0b" stroke-width="0.28"/>`;
+      if (b.door === 'right') h += `<line x1="${b.x + b.w}" y1="${b.y + b.h/2 - dw/2}" x2="${b.x + b.w}" y2="${b.y + b.h/2 + dw/2}" stroke="#f59e0b" stroke-width="0.28"/>`;
+    }
+
+    // Window indicator
+    if (b.win && b.win !== 'none') {
+      const ww = Math.min(3.2, Math.min(b.w, b.h) * 0.5);
+      if (b.win === 'bottom') h += `<line x1="${b.x + b.w/2 - ww/2}" y1="${b.y + b.h}" x2="${b.x + b.w/2 + ww/2}" y2="${b.y + b.h}" stroke="#38bdf8" stroke-width="0.26"/>`;
+      if (b.win === 'top') h += `<line x1="${b.x + b.w/2 - ww/2}" y1="${b.y}" x2="${b.x + b.w/2 + ww/2}" y2="${b.y}" stroke="#38bdf8" stroke-width="0.26"/>`;
+      if (b.win === 'left') h += `<line x1="${b.x}" y1="${b.y + b.h/2 - ww/2}" x2="${b.x}" y2="${b.y + b.h/2 + ww/2}" stroke="#38bdf8" stroke-width="0.26"/>`;
+      if (b.win === 'right') h += `<line x1="${b.x + b.w}" y1="${b.y + b.h/2 - ww/2}" x2="${b.x + b.w}" y2="${b.y + b.h/2 + ww/2}" stroke="#38bdf8" stroke-width="0.26"/>`;
+    }
+
+    // Label & Size
+    if (b.type !== 'column') {
+      const bf = Math.max(0.45, Math.min(b.w / (b.label.length * 0.65 + 1), b.h * 0.28, 1.1));
+      h += `<text x="${b.x + b.w/2}" y="${b.y + b.h/2 - bf*0.15}" text-anchor="middle" font-size="${bf}" font-weight="700" fill="${textCol}" pointer-events="none">${b.label}${b.locked ? ' [L]' : ''}</text>`;
+      if (b.h >= 2.2) {
+        h += `<text x="${b.x + b.w/2}" y="${b.y + b.h/2 + bf*1.05}" text-anchor="middle" font-size="${bf*0.78}" fill="${dark ? '#93c5fd' : '#475569'}" pointer-events="none">${fmtDim(b.w)} &times; ${fmtDim(b.h)}</text>`;
+      }
+    }
+
+    // 8 Resize Handles when selected
+    if (isSel && !b.locked) {
+      const hs = Math.max(0.45, Math.min(viewBox.w, viewBox.h) * 0.024);
+      const pts = [
+        ['nw', b.x, b.y], ['n', b.x + b.w/2, b.y], ['ne', b.x + b.w, b.y],
+        ['w', b.x, b.y + b.h/2], ['e', b.x + b.w, b.y + b.h/2],
+        ['sw', b.x, b.y + b.h], ['s', b.x + b.w/2, b.y + b.h], ['se', b.x + b.w, b.y + b.h]
+      ];
+      for (const [dir, px, py] of pts) {
+        h += `<rect class="rh" data-handle="${dir}" data-id="${b.id}" x="${px - hs/2}" y="${py - hs/2}" width="${hs}" height="${hs}" fill="#f59e0b" stroke="#0f172a" stroke-width="${hs*0.15}" style="cursor:${dir}-resize"/>`;
+      }
+    }
+    h += `</g>`;
+  }
+
+  svg.innerHTML = h;
+  updateStatusAndInspector();
+}
+
+function svgPt(e) {
+  const pt = svg.createSVGPoint();
+  pt.x = e.clientX; pt.y = e.clientY;
+  return pt.matrixTransform(svg.getScreenCTM().inverse());
+}
+
+function snapVal(v) {
+  if (!state.snap || state.snap <= 0) return +v.toFixed(2);
+  return +(Math.round(v / state.snap) * state.snap).toFixed(2);
+}
+
+svg.addEventListener('pointerdown', (e) => {
+  const handle = e.target.getAttribute('data-handle');
+  const g = e.target.closest('g[data-id]');
+  const p = svgPt(e);
+
+  if (handle) {
+    const id = e.target.getAttribute('data-id');
+    const b = curBlocks().find(x => x.id === id);
+    if (!b || b.locked) return;
+    saveHistory();
+    dragState = { mode: 'resize', handle, b, ox: p.x, oy: p.y, orig: { x: b.x, y: b.y, w: b.w, h: b.h } };
+    svg.setPointerCapture(e.pointerId);
+    return;
+  }
+
+  if (g) {
+    const id = g.getAttribute('data-id');
+    state.selectedId = id;
+    const b = curBlocks().find(x => x.id === id);
+    render2D();
+    if (b && !b.locked) {
+      saveHistory();
+      dragState = { mode: 'move', b, ox: p.x, oy: p.y, orig: { x: b.x, y: b.y } };
+      svg.setPointerCapture(e.pointerId);
+    }
+    return;
+  }
+
+  // Pan background
+  state.selectedId = null;
+  render2D();
+  dragState = { mode: 'pan', cx: e.clientX, cy: e.clientY, origVB: { ...viewBox } };
+  svg.setPointerCapture(e.pointerId);
+});
+
+svg.addEventListener('pointermove', (e) => {
+  if (!dragState) return;
+  if (dragState.mode === 'pan') {
+    const rect = svg.getBoundingClientRect();
+    const dx = (e.clientX - dragState.cx) * (dragState.origVB.w / rect.width);
+    const dy = (e.clientY - dragState.cy) * (dragState.origVB.h / rect.height);
+    viewBox.x = dragState.origVB.x - dx;
+    viewBox.y = dragState.origVB.y - dy;
+    render2D();
+    return;
+  }
+  const p = svgPt(e);
+  const dx = p.x - dragState.ox;
+  const dy = p.y - dragState.oy;
+  const b = dragState.b;
+
+  if (dragState.mode === 'move') {
+    b.x = Math.max(0, Math.min(state.plotW - b.w, snapVal(dragState.orig.x + dx)));
+    b.y = Math.max(0, Math.min(state.plotL - b.h, snapVal(dragState.orig.y + dy)));
+    render2D();
+  } else if (dragState.mode === 'resize') {
+    const o = dragState.orig, h = dragState.handle;
+    let nx = o.x, ny = o.y, nw = o.w, nh = o.h;
+    if (h.includes('e')) nw = Math.max(0.5, snapVal(o.w + dx));
+    if (h.includes('s')) nh = Math.max(0.5, snapVal(o.h + dy));
+    if (h.includes('w')) {
+      const sx = snapVal(o.x + dx);
+      if (o.x + o.w - sx >= 0.5) { nx = sx; nw = +(o.x + o.w - sx).toFixed(2); }
+    }
+    if (h.includes('n')) {
+      const sy = snapVal(o.y + dy);
+      if (o.y + o.h - sy >= 0.5) { ny = sy; nh = +(o.y + o.h - sy).toFixed(2); }
+    }
+    b.x = Math.max(0, nx); b.y = Math.max(0, ny);
+    b.w = Math.min(state.plotW - b.x, nw); b.h = Math.min(state.plotL - b.y, nh);
+    render2D();
+  }
+});
+
+svg.addEventListener('pointerup', () => {
+  if (dragState) { dragState = null; autoSave(); }
+});
+
+svg.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const factor = e.deltaY > 0 ? 1.12 : 0.89;
+  const p = svgPt(e);
+  viewBox.x = p.x - (p.x - viewBox.x) * factor;
+  viewBox.y = p.y - (p.y - viewBox.y) * factor;
+  viewBox.w *= factor;
+  viewBox.h *= factor;
+  render2D();
+}, { passive: false });
+
+// ===================== INSPECTOR & SIDEBAR UI =====================
+function buildLibraryUI() {
+  const lib = document.getElementById('blockLibrary');
+  const sel = document.getElementById('insType');
+  lib.innerHTML = ''; sel.innerHTML = '';
+  BLOCK_TYPES.forEach(t => {
+    const btn = document.createElement('button');
+    btn.className = 'lib-item';
+    btn.innerHTML = `<span class="swatch" style="background:${t.color}"></span><span>${t.label}</span>`;
+    btn.onclick = () => addBlock(t);
+    lib.appendChild(btn);
+
+    const opt = document.createElement('option');
+    opt.value = t.type; opt.textContent = t.label;
+    sel.appendChild(opt);
+  });
+}
+
+function addBlock(t) {
+  saveHistory();
+  const bw = Math.min(t.w, state.plotW);
+  const bh = Math.min(t.h, state.plotL);
+  const b = {
+    id: uid(), type: t.type, label: t.label, color: t.color,
+    x: snapVal(Math.max(0, (state.plotW - bw) / 2)),
+    y: snapVal(Math.max(0, (state.plotL - bh) / 2)),
+    w: bw, h: bh,
+    wall: t.type === 'parking' || t.type === 'gate' ? 0 : 0.38,
+    door: 'bottom', win: 'none', locked: false
+  };
+  curBlocks().push(b);
+  state.selectedId = b.id;
+  render2D();
+  toast('Added ' + t.label);
+  if (window.innerWidth <= 900) toggleDrawer('left', false);
+}
+
+function updateStatusAndInspector() {
+  const area = (state.plotW * state.plotL).toFixed(0);
+  const gaj = (state.plotW * state.plotL / 9).toFixed(1);
+  document.getElementById('statusPlot').textContent = `Plot: ${state.plotW} × ${state.plotL} ft (${area} sq.ft / ${gaj} Gaj)`;
+  const blocks = curBlocks();
+  document.getElementById('blkCount').textContent = blocks.length;
+
+  const list = document.getElementById('blockList');
+  list.innerHTML = '';
+  blocks.forEach(b => {
+    const row = document.createElement('button');
+    row.className = 'lib-item';
+    row.style.borderColor = b.id === state.selectedId ? '#f59e0b' : '';
+    row.innerHTML = `<span class="swatch" style="background:${b.color}"></span><span style="flex:1">${b.label}</span><span style="color:var(--muted);font-size:10px">${b.w}×${b.h}</span>`;
+    row.onclick = () => { state.selectedId = b.id; render2D(); };
+    list.appendChild(row);
+  });
+
+  const sel = blocks.find(x => x.id === state.selectedId);
+  const form = document.getElementById('inspectorForm');
+  const noMsg = document.getElementById('noSelMsg');
+  if (!sel) {
+    form.style.display = 'none';
+    noMsg.style.display = 'block';
+    document.getElementById('statusSel').textContent = 'Tap any block to drag, resize or edit';
+    return;
+  }
+  noMsg.style.display = 'none';
+  form.style.display = 'flex';
+  document.getElementById('statusSel').textContent = `Selected: ${sel.label} (${sel.w}' × ${sel.h}' = ${(sel.w*sel.h).toFixed(1)} sq.ft)`;
+  document.getElementById('insName').value = sel.label;
+  document.getElementById('insType').value = sel.type;
+  document.getElementById('insColor').value = sel.color;
+  document.getElementById('insX').value = sel.x;
+  document.getElementById('insY').value = sel.y;
+  document.getElementById('insW').value = sel.w;
+  document.getElementById('insH').value = sel.h;
+  document.getElementById('insWall').value = String(sel.wall);
+  document.getElementById('insDoor').value = sel.door || 'none';
+  document.getElementById('insWin').value = sel.win || 'none';
+}
+
+function bindInspector() {
+  const getSel = () => curBlocks().find(x => x.id === state.selectedId);
+  const upd = (fn) => { const s = getSel(); if (!s) return; fn(s); render2D(); autoSave(); };
+  document.getElementById('insName').oninput = e => upd(s => s.label = e.target.value);
+  document.getElementById('insType').onchange = e => upd(s => s.type = e.target.value);
+  document.getElementById('insColor').oninput = e => upd(s => s.color = e.target.value);
+  document.getElementById('insX').oninput = e => upd(s => s.x = Math.max(0, Math.min(state.plotW - s.w, parseFloat(e.target.value)||0)));
+  document.getElementById('insY').oninput = e => upd(s => s.y = Math.max(0, Math.min(state.plotL - s.h, parseFloat(e.target.value)||0)));
+  document.getElementById('insW').oninput = e => upd(s => s.w = Math.max(0.5, Math.min(state.plotW - s.x, parseFloat(e.target.value)||1)));
+  document.getElementById('insH').oninput = e => upd(s => s.h = Math.max(0.5, Math.min(state.plotL - s.y, parseFloat(e.target.value)||1)));
+  document.getElementById('insWall').onchange = e => upd(s => s.wall = parseFloat(e.target.value));
+  document.getElementById('insDoor').onchange = e => upd(s => s.door = e.target.value);
+  document.getElementById('insWin').onchange = e => upd(s => s.win = e.target.value);
+
+  document.getElementById('insSwapBtn').onclick = () => {
+    saveHistory();
+    upd(s => { const t = s.w; s.w = Math.min(state.plotW - s.x, s.h); s.h = Math.min(state.plotL - s.y, t); });
+  };
+  document.getElementById('insDupBtn').onclick = () => {
+    const s = getSel(); if (!s) return;
+    saveHistory();
+    const copy = { ...s, id: uid(), x: Math.min(state.plotW - s.w, s.x + 1), y: Math.min(state.plotL - s.h, s.y + 1), locked: false };
+    curBlocks().push(copy); state.selectedId = copy.id; render2D(); toast('Duplicated');
+  };
+  document.getElementById('insSplitVBtn').onclick = () => {
+    const s = getSel(); if (!s || s.w < 2) return;
+    saveHistory();
+    const hw = +(s.w / 2).toFixed(2);
+    const right = { ...s, id: uid(), x: +(s.x + hw).toFixed(2), w: +(s.w - hw).toFixed(2), label: s.label + ' 2' };
+    s.w = hw; curBlocks().push(right); render2D(); toast('Split vertically');
+  };
+  document.getElementById('insSplitHBtn').onclick = () => {
+    const s = getSel(); if (!s || s.h < 2) return;
+    saveHistory();
+    const hh = +(s.h / 2).toFixed(2);
+    const bot = { ...s, id: uid(), y: +(s.y + hh).toFixed(2), h: +(s.h - hh).toFixed(2), label: s.label + ' 2' };
+    s.h = hh; curBlocks().push(bot); render2D(); toast('Split horizontally');
+  };
+  document.getElementById('insLockBtn').onclick = () => upd(s => { s.locked = !s.locked; toast(s.locked ? 'Block Locked' : 'Block Unlocked'); });
+  document.getElementById('insDelBtn').onclick = () => {
+    const idx = curBlocks().findIndex(x => x.id === state.selectedId);
+    if (idx >= 0) { saveHistory(); curBlocks().splice(idx, 1); state.selectedId = null; render2D(); toast('Block Deleted'); }
+  };
+}
+
+// ===================== 3D THREE.JS LIVE MODEL =====================
+let threeInit = false, scene, camera, renderer, houseGroup, dirLight, ambLight;
+let camTheta = 0.72, camPhi = 1.02, camRadius = 60, target3d = null;
+let animProgress = 1, animRunning = false;
+
+function init3D() {
+  if (threeInit || typeof THREE === 'undefined') return;
+  const canvas = document.getElementById('threeCanvas');
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(45, canvas.clientWidth / Math.max(1, canvas.clientHeight), 0.1, 1000);
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+  ambLight = new THREE.AmbientLight(0xffffff, 0.55);
+  scene.add(ambLight);
+  dirLight = new THREE.DirectionalLight(0xfff4e0, 0.95);
+  dirLight.position.set(35, 55, 40);
+  scene.add(dirLight);
+
+  houseGroup = new THREE.Group();
+  scene.add(houseGroup);
+  target3d = new THREE.Vector3(0, 8, 0);
+
+  // Pointer Orbit Controls (works smoothly on mobile touch & desktop mouse)
+  let ptrDown = false, lx = 0, ly = 0;
+  canvas.addEventListener('pointerdown', e => { ptrDown = true; lx = e.clientX; ly = e.clientY; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointermove', e => {
+    if (!ptrDown) return;
+    camTheta -= (e.clientX - lx) * 0.008;
+    camPhi = Math.max(0.25, Math.min(1.48, camPhi - (e.clientY - ly) * 0.008));
+    lx = e.clientX; ly = e.clientY;
+  });
+  canvas.addEventListener('pointerup', () => ptrDown = false);
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    camRadius = Math.max(18, Math.min(260, camRadius * (e.deltaY > 0 ? 1.08 : 0.92)));
+  }, { passive: false });
+
+  threeInit = true;
+  (function loop() {
+    requestAnimationFrame(loop);
+    if (!document.getElementById('tab-view3d').classList.contains('active')) return;
+    const w = canvas.parentElement.clientWidth, h = canvas.parentElement.clientHeight;
+    if (canvas.width !== Math.floor(w * renderer.getPixelRatio()) || canvas.height !== Math.floor(h * renderer.getPixelRatio())) {
+      renderer.setSize(w, h, false);
+      camera.aspect = w / Math.max(1, h);
+      camera.updateProjectionMatrix();
+    }
+    if (animRunning) {
+      animProgress = Math.min(1, animProgress + 0.015);
+      houseGroup.scale.y = Math.max(0.02, animProgress);
+      if (animProgress >= 1) animRunning = false;
+    }
+    camera.position.set(
+      target3d.x + camRadius * Math.sin(camPhi) * Math.sin(camTheta),
+      target3d.y + camRadius * Math.cos(camPhi),
+      target3d.z + camRadius * Math.sin(camPhi) * Math.cos(camTheta)
+    );
+    camera.lookAt(target3d);
+    renderer.render(scene, camera);
+  })();
+}
+
+function rebuild3D() {
+  init3D();
+  if (!threeInit) return;
+  while (houseGroup.children.length) houseGroup.remove(houseGroup.children[0]);
+
+  const W = state.plotW, L = state.plotL;
+  const maxDim = Math.max(W, L);
+  camRadius = maxDim * 1.45 + state.floors * 6;
+  target3d.set(0, state.floors * 4.5, 0);
+
+  const palettes = {
+    lightblue: { wall: 0xbfe3f7, trim: 0x64748b, accent: 0x38bdf8 },
+    concrete: { wall: 0x94a3b8, trim: 0x334155, accent: 0xf59e0b },
+    ivory: { wall: 0xfef3c7, trim: 0x78716c, accent: 0xd97706 },
+    slate: { wall: 0x475569, trim: 0x1e293b, accent: 0x38bdf8 }
+  };
+  const pal = palettes[state.palette3d] || palettes.lightblue;
+
+  scene.background = new THREE.Color(state.dusk3d ? 0x0b162c : 0xdbeafe);
+  ambLight.intensity = state.dusk3d ? 0.38 : 0.72;
+  dirLight.color.setHex(state.dusk3d ? 0xffb36b : 0xffffff);
+  dirLight.intensity = state.dusk3d ? 0.85 : 1.05;
+
+  // Ground base
+  const gnd = new THREE.Mesh(
+    new THREE.BoxGeometry(W + 14, 0.6, L + 14),
+    new THREE.MeshStandardMaterial({ color: state.dusk3d ? 0x1e293b : 0x64748b, roughness: 0.9 })
+  );
+  gnd.position.set(0, -0.3, 0);
+  houseGroup.add(gnd);
+
+  const cut = parseFloat(document.getElementById('cutawaySlider').value);
+  const floorH = 10;
+
+  for (let f = 0; f < state.floors; f++) {
+    if (f + 0.05 > cut) break;
+    const visH = Math.min(floorH, (cut - f) * floorH);
+    const blocks = (state.floorBlocks[f] && state.floorBlocks[f].length) ? state.floorBlocks[f] : state.floorBlocks[0];
+    const yBase = f * floorH;
+
+    // Floor Slab
+    const slab = new THREE.Mesh(
+      new THREE.BoxGeometry(W + 0.4, 0.5, L + 0.4),
+      new THREE.MeshStandardMaterial({ color: pal.trim, roughness: 0.7 })
+    );
+    slab.position.set(0, yBase + 0.25, 0);
+    houseGroup.add(slab);
+
+    // Blocks as 3D rooms
+    for (const b of blocks) {
+      if (b.type === 'gate') continue;
+      const cx = b.x + b.w / 2 - W / 2;
+      const cz = b.y + b.h / 2 - L / 2;
+      const isOpen = b.type === 'parking' || b.type === 'balcony' || b.type === 'ots';
+      const bh = isOpen ? Math.min(visH, 3.2) : Math.max(0.5, visH - 0.5);
+      const col = b.type === 'stair' ? pal.trim : (b.type === 'balcony' ? 0x38bdf8 : pal.wall);
+      const mat = new THREE.MeshStandardMaterial({
+        color: col,
+        transparent: b.type === 'balcony',
+        opacity: b.type === 'balcony' ? 0.45 : 1,
+        roughness: 0.65
+      });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.4, b.w - 0.15), bh, Math.max(0.4, b.h - 0.15)), mat);
+      mesh.position.set(cx, yBase + 0.5 + bh / 2, cz);
+      houseGroup.add(mesh);
+
+      // Glass window on front edge
+      if (b.y + b.h >= L - 0.6 && !isOpen && visH > 5) {
+        const glass = new THREE.Mesh(
+          new THREE.BoxGeometry(Math.max(1, b.w * 0.55), 4.2, 0.25),
+          new THREE.MeshStandardMaterial({
+            color: state.dusk3d ? 0x38bdf8 : 0x7dd3fc,
+            emissive: state.dusk3d ? 0xf59e0b : 0x000000,
+            emissiveIntensity: state.dusk3d ? 0.45 : 0,
+            metalness: 0.5, roughness: 0.15
+          })
+        );
+        glass.position.set(cx, yBase + 5.2, L / 2 + 0.05);
+        houseGroup.add(glass);
+      }
+    }
+
+    // Warm Dusk LED Strip along front fascia
+    if (state.dusk3d && visH >= floorH - 0.2) {
+      const led = new THREE.Mesh(
+        new THREE.BoxGeometry(W + 0.5, 0.28, 0.35),
+        new THREE.MeshBasicMaterial({ color: 0xfbbf24 })
+      );
+      led.position.set(0, yBase + floorH - 0.2, L / 2 + 0.2);
+      houseGroup.add(led);
+    }
+  }
+
+  // Roof Parapet
+  if (cut >= state.floors) {
+    const roof = new THREE.Mesh(
+      new THREE.BoxGeometry(W + 0.8, 0.6, L + 0.8),
+      new THREE.MeshStandardMaterial({ color: pal.trim })
+    );
+    roof.position.set(0, state.floors * floorH + 0.3, 0);
+    houseGroup.add(roof);
+  }
+}
+
+// ===================== FRONT ELEVATION SVG =====================
+function renderElevation() {
+  const el = document.getElementById('elevSvg');
+  const dusk = state.elevDusk;
+  const palMap = {
+    lightblue: { wall: '#bfe3f7', wallDark: '#93c5fd', trim: '#475569' },
+    concrete: { wall: '#cbd5e1', wallDark: '#94a3b8', trim: '#334155' },
+    ivory: { wall: '#fef3c7', wallDark: '#fde68a', trim: '#78716c' }
+  };
+  const pal = palMap[state.elevPalette] || palMap.lightblue;
+  const W = state.plotW, floors = state.floors;
+  const maxW = 700, bx = 100, baseY = 470;
+  const fH = Math.min(100, 340 / floors);
+  const scaleX = maxW / W;
+
+  let s = `<defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="${dusk ? '#0b1530' : '#38bdf8'}"/>
+      <stop offset="100%" stop-color="${dusk ? '#1e3a5f' : '#e0f2fe'}"/>
+    </linearGradient>
+    <filter id="glow"><feGaussianBlur stdDeviation="4" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+  </defs>`;
+  s += `<rect width="900" height="540" fill="url(#sky)"/>`;
+  // Ground / Road
+  s += `<rect x="0" y="${baseY}" width="900" height="70" fill="${dusk ? '#1e293b' : '#64748b'}"/>`;
+  s += `<line x1="0" y1="${baseY+35}" x2="900" y2="${baseY+35}" stroke="#fbbf24" stroke-dasharray="18 14" stroke-width="3" opacity="0.6"/>`;
+
+  for (let f = 0; f < floors; f++) {
+    const y = baseY - (f + 1) * fH;
+    const blocks = (state.floorBlocks[f] && state.floorBlocks[f].length) ? state.floorBlocks[f] : state.floorBlocks[0];
+    // Main facade shell
+    s += `<rect x="${bx}" y="${y}" width="${maxW}" height="${fH}" fill="${f % 2 === 0 ? pal.wall : pal.wallDark}" stroke="${pal.trim}" stroke-width="2"/>`;
+    // Floor slab chajja
+    s += `<rect x="${bx - 12}" y="${y}" width="${maxW + 24}" height="8" fill="${pal.trim}"/>`;
+    if (dusk) {
+      s += `<rect x="${bx - 10}" y="${y + 8}" width="${maxW + 20}" height="3" fill="#fbbf24" filter="url(#glow)"/>`;
+    }
+
+    // Front-edge blocks mapped horizontally
+    const frontBlocks = blocks.filter(b => b.y + b.h >= state.plotL - 2 && b.type !== 'gate');
+    for (const b of frontBlocks) {
+      const rx = bx + b.x * scaleX;
+      const rw = Math.max(24, b.w * scaleX);
+      if (b.type === 'parking' || b.type === 'shop') {
+        s += `<rect x="${rx + 8}" y="${y + 18}" width="${rw - 16}" height="${fH - 18}" fill="#1e293b" stroke="#94a3b8" stroke-width="2"/>`;
+        s += `<text x="${rx + rw/2}" y="${y + fH/2 + 10}" text-anchor="middle" fill="#cbd5e1" font-size="12" font-weight="700">${b.label.toUpperCase()}</text>`;
+      } else if (b.type === 'stair') {
+        s += `<rect x="${rx + 10}" y="${y + 14}" width="${rw - 20}" height="${fH - 18}" fill="${dusk ? '#0c4a6e' : '#38bdf8'}" opacity="0.85" stroke="#e2e8f0" stroke-width="2"/>`;
+        if (dusk) s += `<rect x="${rx + rw/2 - 2}" y="${y + 14}" width="4" height="${fH - 18}" fill="#fde68a" filter="url(#glow)"/>`;
+      } else {
+        // Modern glass window + planter accent
+        const ww = Math.min(rw * 0.58, 95);
+        s += `<rect x="${rx + (rw - ww)/2}" y="${y + 22}" width="${ww}" height="${fH * 0.52}" fill="${dusk ? '#f59e0b' : '#38bdf8'}" fill-opacity="${dusk ? 0.55 : 0.75}" stroke="#0f172a" stroke-width="2"/>`;
+      }
+    }
+  }
+
+  // Parapet & Mumty
+  const topY = baseY - floors * fH;
+  s += `<rect x="${bx - 12}" y="${topY - 22}" width="${maxW + 24}" height="22" fill="${pal.trim}"/>`;
+  s += `<rect x="${bx}" y="${topY - 14}" width="${maxW}" height="10" fill="#38bdf8" opacity="0.45"/>`;
+  s += `<text x="450" y="34" text-anchor="middle" fill="#ffffff" font-size="16" font-weight="800">AURO DESIGN &mdash; FRONT ELEVATION (${state.plotW}' WIDE &bull; G+${floors-1})</text>`;
+  el.innerHTML = s;
+}
+
+// ===================== VASTU, RCC & COST REPORT =====================
+function renderReport() {
+  const builtArea = state.plotW * state.plotL * state.floors;
+  const rate = state.ratePerSqft;
+  const totalCost = builtArea * rate;
+  const lakhs = (totalCost / 100000).toFixed(2);
+
+  document.getElementById('reportKpis').innerHTML = `
+    <div class="kpi"><div class="lbl">Plot Area</div><div class="val">${(state.plotW*state.plotL).toFixed(0)} sq.ft</div></div>
+    <div class="kpi"><div class="lbl">Total Built-up (${state.floors} Flr)</div><div class="val">${builtArea.toFixed(0)} sq.ft</div></div>
+    <div class="kpi"><div class="lbl">Estimated Cost</div><div class="val">&#8377; ${lakhs} L</div></div>
+    <div class="kpi"><div class="lbl">RCC Columns (Est.)</div><div class="val">${Math.max(4, Math.ceil(state.plotW/12+1)*Math.ceil(state.plotL/12+1))} Nos</div></div>
+  `;
+
+  // Cost Breakdown
+  const stages = [
+    ['Foundation & Plinth', 0.15], ['RCC Superstructure', 0.25], ['Brickwork & Plaster', 0.16],
+    ['Flooring & Tiles', 0.12], ['Plumbing & Electrical', 0.14], ['Doors, Windows & Paint', 0.18]
+  ];
+  document.getElementById('costTable').innerHTML = `<table><tr><th>Stage</th><th>Share</th><th>Estimate</th></tr>` +
+    stages.map(([n, p]) => `<tr><td>${n}</td><td>${Math.round(p*100)}%</td><td>&#8377; ${(totalCost*p/100000).toFixed(2)} Lakhs</td></tr>`).join('') + `</table>`;
+
+  // Material Takeoff
+  const mats = [
+    ['Cement (OPC/PPC)', Math.round(builtArea * 0.42) + ' Bags'],
+    ['TMT Steel (10/12/16mm)', Math.round(builtArea * 3.8) + ' kg'],
+    ['River Sand', Math.round(builtArea * 1.8) + ' cft'],
+    ['Aggregate (20mm/10mm)', Math.round(builtArea * 1.35) + ' cft'],
+    ['Red Bricks / AAC Blocks', Math.round(builtArea * 8.5) + ' Nos']
+  ];
+  document.getElementById('materialTable').innerHTML = `<table><tr><th>Material</th><th>Estimated Quantity</th></tr>` +
+    mats.map(([m, q]) => `<tr><td>${m}</td><td><b>${q}</b></td></tr>`).join('') + `</table>`;
+
+  // Live Vastu Check
+  const gBlocks = state.floorBlocks[0] || [];
+  const vastuRows = [];
+  for (const b of gBlocks) {
+    if (!['kitchen', 'master', 'puja', 'stair', 'bath'].includes(b.type)) continue;
+    const cx = (b.x + b.w/2) / state.plotW;
+    const cy = (b.y + b.h/2) / state.plotL;
+    const zone = (cy < 0.33 ? 'Back-' : (cy > 0.66 ? 'Front-' : 'Mid-')) + (cx < 0.33 ? 'Left' : (cx > 0.66 ? 'Right' : 'Center'));
+    let ok = true, note = 'Good placement';
+    if (b.type === 'kitchen' && cx > 0.66 && cy < 0.33) { ok = false; note = 'Prefer SE / NW Agni zone'; }
+    if (b.type === 'puja' && cy > 0.66) { ok = true; note = 'Ideal near NE / bright front'; }
+    if (b.type === 'bath' && cx > 0.33 && cx < 0.66 && cy > 0.33 && cy < 0.66) { ok = false; note = 'Avoid exact Brahmasthan center'; }
+    vastuRows.push(`<tr><td>${b.label}</td><td>${zone}</td><td><span class="badge ${ok?'ok':'warn'}">${ok?'OK':'Review'}</span> ${note}</td></tr>`);
+  }
+  document.getElementById('vastuTable').innerHTML = vastuRows.length
+    ? `<table><tr><th>Block</th><th>Zone</th><th>Vastu Status</th></tr>${vastuRows.join('')}</table>`
+    : `<p style="font-size:12px;color:var(--muted)">Add Kitchen, Master Bed, Puja, or Staircase blocks to inspect Vastu alignment.</p>`;
+
+  // Area Schedule
+  document.getElementById('areaTable').innerHTML = `<table><tr><th>Room / Block</th><th>Size</th><th>Area (sq.ft)</th></tr>` +
+    gBlocks.map(b => `<tr><td>${b.label}</td><td>${fmtDim(b.w)} &times; ${fmtDim(b.h)}</td><td>${(b.w*b.h).toFixed(1)}</td></tr>`).join('') + `</table>`;
+}
+
+// ===================== NAVIGATION & CONTROLS =====================
+function switchTab(tabId) {
+  document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
+  document.getElementById('tab-' + tabId).classList.add('active');
+  document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('active', b.getAttribute('data-tab') === tabId));
+  if (tabId === 'view3d') rebuild3D();
+  if (tabId === 'elevation') renderElevation();
+  if (tabId === 'report') renderReport();
+  if (tabId === 'studio') render2D();
+}
+document.querySelectorAll('[data-tab]').forEach(btn => btn.onclick = () => switchTab(btn.getAttribute('data-tab')));
+
+function toggleDrawer(side, force) {
+  const el = document.getElementById(side === 'left' ? 'leftDrawer' : 'rightDrawer');
+  const other = document.getElementById(side === 'left' ? 'rightDrawer' : 'leftDrawer');
+  other.classList.remove('open');
+  if (typeof force === 'boolean') el.classList.toggle('open', force);
+  else el.classList.toggle('open');
+}
+
+function refreshFloorDropdown() {
+  const sel = document.getElementById('activeFloorSel');
+  sel.innerHTML = '';
+  const names = ['Ground Floor', '1st Floor', '2nd Floor', '3rd Floor'];
+  for (let i = 0; i < state.floors; i++) {
+    const o = document.createElement('option');
+    o.value = i; o.textContent = names[i];
+    if (i === state.activeFloor) o.selected = true;
+    sel.appendChild(o);
+  }
+  const sl = document.getElementById('cutawaySlider');
+  sl.max = state.floors; sl.value = state.floors;
+}
+
+function applyPreset(W, L, label) {
+  saveHistory();
+  state.plotW = W; state.plotL = L;
+  document.getElementById('plotW').value = W;
+  document.getElementById('plotL').value = L;
+  state.floorBlocks[0] = generateDefaultPlan(W, L, { beds: W >= 30 ? 3 : 2 });
+  state.floorBlocks[1] = JSON.parse(JSON.stringify(state.floorBlocks[0])).filter(b => b.type !== 'gate');
+  state.activeFloor = 0; state.selectedId = null;
+  refreshFloorDropdown();
+  fitView();
+  switchTab('studio');
+  toast('Loaded ' + label);
+}
+
+function startBlank() {
+  saveHistory();
+  state.floorBlocks[state.activeFloor] = [];
+  state.selectedId = null;
+  fitView();
+  switchTab('studio');
+  toast('Blank canvas ready');
+}
+
+function addReqChip(txt) {
+  const ta = document.getElementById('reqText');
+  ta.value = ta.value ? ta.value + ', ' + txt : txt;
+}
+
+document.getElementById('genCustomBtn').onclick = () => {
+  const txt = document.getElementById('reqText').value.toLowerCase();
+  const dimMatch = txt.match(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)/);
+  if (dimMatch) {
+    state.plotW = Math.max(5, Math.min(500, parseFloat(dimMatch[1])));
+    state.plotL = Math.max(5, Math.min(500, parseFloat(dimMatch[2])));
+    document.getElementById('plotW').value = state.plotW;
+    document.getElementById('plotL').value = state.plotL;
+  }
+  const opts = {
+    stairPos: document.getElementById('reqStairPos').value,
+    beds: parseInt(document.getElementById('reqBeds').value, 10),
+    shop: txt.includes('shop') || txt.includes('dukan'),
+    parking: !txt.includes('no parking'),
+    puja: txt.includes('puja') || txt.includes('mandir'),
+    ots: txt.includes('ots') || txt.includes('duct')
+  };
+  saveHistory();
+  state.floorBlocks[0] = generateDefaultPlan(state.plotW, state.plotL, opts);
+  state.floorBlocks[1] = JSON.parse(JSON.stringify(state.floorBlocks[0])).filter(b => b.type !== 'gate');
+  state.activeFloor = 0; state.selectedId = null;
+  fitView();
+  switchTab('studio');
+  toast('Generated custom editable blocks!');
+};
+
+// Voice Dictation
+document.getElementById('voiceBtn').onclick = () => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { toast('Voice input not supported in this browser'); return; }
+  const rec = new SR();
+  rec.lang = state.lang === 'hi' ? 'hi-IN' : 'en-IN';
+  rec.onresult = (e) => {
+    document.getElementById('reqText').value += ' ' + e.results[0][0].transcript;
+    toast('Voice captured');
+  };
+  rec.start();
+  toast('Listening...');
+};
+
+// Export helpers
+function downloadSvgAsPng(svgEl, filename) {
+  const xml = new XMLSerializer().serializeToString(svgEl);
+  const img = new Image();
+  const blob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  img.onload = () => {
+    const c = document.createElement('canvas');
+    c.width = 1600; c.height = 1200;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = state.blueprint ? '#0a1f3d' : '#ffffff';
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    const a = document.createElement('a');
+    a.download = filename; a.href = c.toDataURL('image/png'); a.click();
+  };
+  img.src = url;
+}
+
+// Wire toolbar & sidebar buttons
+document.getElementById('plotW').onchange = e => { state.plotW = Math.max(5, Math.min(500, parseFloat(e.target.value)||20)); fitView(); autoSave(); };
+document.getElementById('plotL').onchange = e => { state.plotL = Math.max(5, Math.min(500, parseFloat(e.target.value)||40)); fitView(); autoSave(); };
+document.getElementById('swapWLBtn').onclick = () => {
+  [state.plotW, state.plotL] = [state.plotL, state.plotW];
+  document.getElementById('plotW').value = state.plotW;
+  document.getElementById('plotL').value = state.plotL;
+  fitView(); autoSave();
+};
+document.getElementById('unitBtn').onclick = () => {
+  state.unit = state.unit === 'ft' ? 'm' : 'ft';
+  document.getElementById('unitBtn').textContent = 'Unit: ' + state.unit;
+  document.querySelectorAll('.uLbl').forEach(x => x.textContent = state.unit);
+  render2D();
+};
+document.getElementById('facingSel').onchange = e => { state.facing = e.target.value; render2D(); autoSave(); };
+document.getElementById('floorsSel').onchange = e => {
+  state.floors = parseInt(e.target.value, 10);
+  if (state.activeFloor >= state.floors) state.activeFloor = 0;
+  refreshFloorDropdown(); autoSave();
+};
+document.getElementById('activeFloorSel').onchange = e => { state.activeFloor = parseInt(e.target.value, 10); state.selectedId = null; render2D(); };
+document.getElementById('copyFloorBtn').onclick = () => {
+  if (state.activeFloor === 0) { toast('Switch to 1st/2nd floor first'); return; }
+  saveHistory();
+  state.floorBlocks[state.activeFloor] = JSON.parse(JSON.stringify(state.floorBlocks[0])).filter(b => b.type !== 'gate');
+  render2D(); toast('Copied Ground Floor layout');
+};
+document.getElementById('clearFloorBtn').onclick = () => { saveHistory(); state.floorBlocks[state.activeFloor] = []; state.selectedId = null; render2D(); toast('Floor cleared'); };
+
+document.getElementById('undoBtn').onclick = () => {
+  if (!historyStack.length) return;
+  redoStack.push(JSON.stringify(state.floorBlocks));
+  state.floorBlocks = JSON.parse(historyStack.pop());
+  state.selectedId = null; render2D();
+};
+document.getElementById('redoBtn').onclick = () => {
+  if (!redoStack.length) return;
+  historyStack.push(JSON.stringify(state.floorBlocks));
+  state.floorBlocks = JSON.parse(redoStack.pop());
+  state.selectedId = null; render2D();
+};
+document.getElementById('snapSel').onchange = e => state.snap = parseFloat(e.target.value);
+document.getElementById('themeBtn').onclick = () => { state.blueprint = !state.blueprint; render2D(); };
+document.getElementById('vastuBtn').onclick = () => { state.showVastu = !state.showVastu; render2D(); };
+document.getElementById('fitBtn').onclick = fitView;
+document.getElementById('exportPngBtn').onclick = () => downloadSvgAsPng(svg, 'auro_design_plan.png');
+document.getElementById('exportSvgBtn').onclick = () => {
+  const blob = new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml' });
+  const a = document.createElement('a'); a.download = 'auro_design_plan.svg'; a.href = URL.createObjectURL(blob); a.click();
+};
+document.getElementById('saveJsonBtn').onclick = () => {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a'); a.download = 'auro_design_project.json'; a.href = URL.createObjectURL(blob); a.click();
+};
+document.getElementById('loadJsonBtn').onclick = () => document.getElementById('jsonFileInput').click();
+document.getElementById('jsonFileInput').onchange = (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      state = Object.assign(state, JSON.parse(r.result));
+      document.getElementById('plotW').value = state.plotW;
+      document.getElementById('plotL').value = state.plotL;
+      refreshFloorDropdown(); fitView(); toast('Project loaded!');
+    } catch { toast('Invalid JSON file'); }
+  };
+  r.readAsText(f);
+};
+
+// 3D & Elevation Controls
+document.getElementById('animateBuildBtn').onclick = () => { animProgress = 0.02; animRunning = true; };
+document.getElementById('lightingBtn').onclick = () => {
+  state.dusk3d = !state.dusk3d;
+  document.getElementById('lightingBtn').textContent = state.dusk3d ? 'Warm Dusk LED' : 'Daylight';
+  rebuild3D();
+};
+document.getElementById('palette3dSel').onchange = e => { state.palette3d = e.target.value; rebuild3D(); };
+document.getElementById('cutawaySlider').oninput = rebuild3D;
+document.getElementById('elevModeBtn').onclick = () => {
+  state.elevDusk = !state.elevDusk;
+  document.getElementById('elevModeBtn').textContent = state.elevDusk ? 'Mode: Warm Dusk LED' : 'Mode: Daylight';
+  renderElevation();
+};
+document.getElementById('elevPaletteSel').onchange = e => { state.elevPalette = e.target.value; renderElevation(); };
+document.getElementById('exportElevBtn').onclick = () => downloadSvgAsPng(document.getElementById('elevSvg'), 'auro_design_elevation.png');
+document.getElementById('rateSlider').oninput = e => {
+  state.ratePerSqft = parseInt(e.target.value, 10);
+  document.getElementById('rateVal').textContent = state.ratePerSqft;
+  renderReport();
+};
+
+// Bilingual toggle
+document.getElementById('langBtn').onclick = () => {
+  state.lang = state.lang === 'en' ? 'hi' : 'en';
+  document.getElementById('appTitle').textContent = state.lang === 'hi' ? 'औरो डिज़ाइन (Auro Design)' : 'Auro Design';
+  document.querySelectorAll('.nav-tab[data-en]').forEach(el => {
+    el.textContent = el.getAttribute('data-' + state.lang);
+  });
+};
+
+// Boot
+buildLibraryUI();
+bindInspector();
+if (!loadAutoSave()) {
+  state.floorBlocks[0] = generateDefaultPlan(20, 40, { beds: 2, parking: true, puja: true });
+  state.floorBlocks[1] = JSON.parse(JSON.stringify(state.floorBlocks[0])).filter(b => b.type !== 'gate');
+}
+document.getElementById('plotW').value = state.plotW;
+document.getElementById('plotL').value = state.plotL;
+document.getElementById('facingSel').value = state.facing;
+document.getElementById('floorsSel').value = state.floors;
+refreshFloorDropdown();
+fitView();
+</script>
+</body>
+</html>

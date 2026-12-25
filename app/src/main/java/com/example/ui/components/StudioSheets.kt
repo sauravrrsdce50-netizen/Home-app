@@ -1,0 +1,621 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.ViewColumn
+import androidx.compose.material.icons.filled.ViewStream
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.example.model.BLOCK_CATALOG
+import com.example.model.BlockSide
+import com.example.model.BlockTypeSpec
+import com.example.model.COLOR_SWATCHES
+import com.example.model.HouseProject
+import com.example.model.RoomBlock
+import com.example.model.formatDimension
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun PlotAndBlocksSheet(
+    project: HouseProject,
+    onDismiss: () -> Unit,
+    onSetPlotSize: (Float, Float) -> Unit,
+    onSwapPlot: () -> Unit,
+    onToggleUnit: () -> Unit,
+    onSetFacing: (String) -> Unit,
+    onSetFloors: (Int) -> Unit,
+    onSetActiveFloor: (Int) -> Unit,
+    onCopyGroundToCurrent: () -> Unit,
+    onAddBlock: (BlockTypeSpec) -> Unit,
+    onSaveJson: () -> Unit,
+    onLoadJson: () -> Unit,
+    onClearFloor: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var wText by remember(project.plotW) { mutableStateOf(project.plotW.toString().removeSuffix(".0")) }
+    var lText by remember(project.plotL) { mutableStateOf(project.plotL.toString().removeSuffix(".0")) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Plot Setup & Floor",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.secondary
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = wText,
+                    onValueChange = {
+                        wText = it
+                        it.toFloatOrNull()?.let { v -> if (v >= 5f) onSetPlotSize(v, project.plotL) }
+                    },
+                    label = { Text("Width (${project.unit})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("plot_width_input")
+                )
+                OutlinedTextField(
+                    value = lText,
+                    onValueChange = {
+                        lText = it
+                        it.toFloatOrNull()?.let { v -> if (v >= 5f) onSetPlotSize(project.plotW, v) }
+                    },
+                    label = { Text("Length (${project.unit})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("plot_length_input")
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onSwapPlot,
+                    modifier = Modifier.weight(1f).testTag("swap_wl_button")
+                ) {
+                    Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Swap W↔L")
+                }
+                OutlinedButton(
+                    onClick = onToggleUnit,
+                    modifier = Modifier.weight(1f).testTag("unit_toggle_button")
+                ) {
+                    Text("Unit: ${project.unit}")
+                }
+            }
+
+            Text("Facing Direction", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf("East", "North", "West", "South").forEach { dir ->
+                    FilterChip(
+                        selected = project.facing == dir,
+                        onClick = { onSetFacing(dir) },
+                        label = { Text(dir) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            Text("Total Floors", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(1 to "G", 2 to "G+1", 3 to "G+2", 4 to "G+3").forEach { (count, lbl) ->
+                    FilterChip(
+                        selected = project.floors == count,
+                        onClick = { onSetFloors(count) },
+                        label = { Text(lbl) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            Text("Edit Floor", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            val floorLabels = listOf("Ground", "1st Flr", "2nd Flr", "3rd Flr")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                for (i in 0 until project.floors) {
+                    FilterChip(
+                        selected = project.activeFloor == i,
+                        onClick = { onSetActiveFloor(i) },
+                        label = { Text(floorLabels[i], maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            Button(
+                onClick = onCopyGroundToCurrent,
+                modifier = Modifier.fillMaxWidth().testTag("copy_ground_button"),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.secondary,
+                    contentColor = MaterialTheme.colorScheme.onSecondary
+                )
+            ) {
+                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Copy Ground → Current Floor")
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+            Text(
+                text = "Tap to Add Room Block",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            // 2-column Block Catalog Grid
+            BLOCK_CATALOG.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    pair.forEach { spec ->
+                        Surface(
+                            onClick = {
+                                onAddBlock(spec)
+                                onDismiss()
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            modifier = Modifier.weight(1f).testTag("add_block_${spec.type}")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(Color(spec.colorHex))
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = spec.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${spec.defaultW.toInt()}×${spec.defaultH.toInt()} ft",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(
+                                    Icons.Default.Add,
+                                    contentDescription = "Add ${spec.label}",
+                                    modifier = Modifier.size(16.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+            Text(
+                text = "Project File",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.secondary
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onSaveJson()
+                    },
+                    modifier = Modifier.weight(1f).testTag("save_json_button")
+                ) {
+                    Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Save JSON")
+                }
+                OutlinedButton(
+                    onClick = {
+                        onDismiss()
+                        onLoadJson()
+                    },
+                    modifier = Modifier.weight(1f).testTag("load_json_button")
+                ) {
+                    Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Load JSON")
+                }
+            }
+
+            Button(
+                onClick = {
+                    onClearFloor()
+                    onDismiss()
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer
+                ),
+                modifier = Modifier.fillMaxWidth().testTag("clear_floor_button")
+            ) {
+                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Clear Current Floor")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun BlockInspectorSheet(
+    project: HouseProject,
+    selectedBlock: RoomBlock?,
+    onDismiss: () -> Unit,
+    onSelectBlock: (String) -> Unit,
+    onUpdateBlock: (String, (RoomBlock, HouseProject) -> RoomBlock) -> Unit,
+    onSwapWL: () -> Unit,
+    onDuplicate: () -> Unit,
+    onSplitV: () -> Unit,
+    onSplitH: () -> Unit,
+    onToggleLock: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Block Inspector",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            if (selectedBlock != null) {
+                var nameText by remember(selectedBlock.id) { mutableStateOf(selectedBlock.label) }
+                var xText by remember(selectedBlock.id) { mutableStateOf(selectedBlock.x.toString()) }
+                var yText by remember(selectedBlock.id) { mutableStateOf(selectedBlock.y.toString()) }
+                var wText by remember(selectedBlock.id) { mutableStateOf(selectedBlock.w.toString()) }
+                var hText by remember(selectedBlock.id) { mutableStateOf(selectedBlock.h.toString()) }
+
+                LaunchedEffect(selectedBlock.x, selectedBlock.y, selectedBlock.w, selectedBlock.h) {
+                    xText = selectedBlock.x.toString().removeSuffix(".0")
+                    yText = selectedBlock.y.toString().removeSuffix(".0")
+                    wText = selectedBlock.w.toString().removeSuffix(".0")
+                    hText = selectedBlock.h.toString().removeSuffix(".0")
+                }
+
+                OutlinedTextField(
+                    value = nameText,
+                    onValueChange = {
+                        nameText = it
+                        onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(label = it) }
+                    },
+                    label = { Text("Room / Block Label") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("inspector_label_input")
+                )
+
+                Text("Color Accent", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    COLOR_SWATCHES.forEach { hex ->
+                        val isChosen = selectedBlock.colorHex == hex
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(Color(hex))
+                                .border(
+                                    width = if (isChosen) 3.dp else 1.dp,
+                                    color = if (isChosen) Color.White else MaterialTheme.colorScheme.outline,
+                                    shape = CircleShape
+                                )
+                                .clickable {
+                                    onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(colorHex = hex) }
+                                }
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = xText,
+                        onValueChange = {
+                            xText = it
+                            it.toFloatOrNull()?.let { v ->
+                                onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(x = v) }
+                            }
+                        },
+                        label = { Text("X (${project.unit})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = yText,
+                        onValueChange = {
+                            yText = it
+                            it.toFloatOrNull()?.let { v ->
+                                onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(y = v) }
+                            }
+                        },
+                        label = { Text("Y (${project.unit})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = wText,
+                        onValueChange = {
+                            wText = it
+                            it.toFloatOrNull()?.let { v ->
+                                if (v >= 0.5f) onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(w = v) }
+                            }
+                        },
+                        label = { Text("Width (${project.unit})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = hText,
+                        onValueChange = {
+                            hText = it
+                            it.toFloatOrNull()?.let { v ->
+                                if (v >= 0.5f) onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(h = v) }
+                            }
+                        },
+                        label = { Text("Length (${project.unit})") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Text("Wall Thickness", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(0.75f to "9\" Outer", 0.38f to "4.5\" Part.", 0f to "0\" Open").forEach { (wt, lbl) ->
+                        FilterChip(
+                            selected = kotlin.math.abs(selectedBlock.wallThickness - wt) < 0.05f,
+                            onClick = { onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(wallThickness = wt) } },
+                            label = { Text(lbl) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                Text("Door Side (Amber)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BlockSide.entries.forEach { side ->
+                        FilterChip(
+                            selected = selectedBlock.door == side,
+                            onClick = { onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(door = side) } },
+                            label = { Text(side.key.replaceFirstChar { it.uppercase() }) }
+                        )
+                    }
+                }
+
+                Text("Window Side (Sky Blue)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    BlockSide.entries.forEach { side ->
+                        FilterChip(
+                            selected = selectedBlock.window == side,
+                            onClick = { onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(window = side) } },
+                            label = { Text(side.key.replaceFirstChar { it.uppercase() }) }
+                        )
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onSwapWL, modifier = Modifier.weight(1f).testTag("ins_swap_button")) {
+                        Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Swap W↔L")
+                    }
+                    OutlinedButton(onClick = onDuplicate, modifier = Modifier.weight(1f).testTag("ins_dup_button")) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Duplicate")
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onSplitV, modifier = Modifier.weight(1f).testTag("ins_split_v_button")) {
+                        Icon(Icons.Default.ViewColumn, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Split L/R")
+                    }
+                    OutlinedButton(onClick = onSplitH, modifier = Modifier.weight(1f).testTag("ins_split_h_button")) {
+                        Icon(Icons.Default.ViewStream, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Split T/B")
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onToggleLock, modifier = Modifier.weight(1f).testTag("ins_lock_button")) {
+                        Icon(
+                            if (selectedBlock.locked) Icons.Default.LockOpen else Icons.Default.Lock,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (selectedBlock.locked) "Unlock" else "Lock")
+                    }
+                    Button(
+                        onClick = {
+                            onDelete()
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                        ),
+                        modifier = Modifier.weight(1f).testTag("ins_delete_button")
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Delete")
+                    }
+                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            } else {
+                Text(
+                    text = "Tap any block on the 2D plan—or choose one below—to edit its label, coordinates, size, color, doors, windows, split, or duplicate.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Text(
+                text = "Blocks on Floor (${project.currentBlocks.size})",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                project.currentBlocks.forEach { block ->
+                    val isSelected = block.id == selectedBlock?.id
+                    Surface(
+                        onClick = { onSelectBlock(block.id) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(block.color)
+                            )
+                            Text(
+                                text = if (block.locked) "${block.label} [L]" else block.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                text = "${formatDimension(block.w, project.unit)} × ${formatDimension(block.h, project.unit)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,125 @@
+package com.example.data
+
+import com.example.model.BlockSide
+import com.example.model.HouseProject
+import com.example.model.Palette3D
+import com.example.model.RoomBlock
+import org.json.JSONArray
+import org.json.JSONObject
+
+object ProjectSerializer {
+
+    fun toJson(project: HouseProject): String {
+        val root = JSONObject()
+        root.put("lang", project.lang)
+        root.put("unit", project.unit)
+        root.put("plotW", project.plotW.toDouble())
+        root.put("plotL", project.plotL.toDouble())
+        root.put("facing", project.facing)
+        root.put("floors", project.floors)
+        root.put("activeFloor", project.activeFloor)
+        root.put("blueprint", project.blueprint)
+        root.put("showVastu", project.showVastu)
+        root.put("snap", project.snap.toDouble())
+        root.put("dusk3d", project.dusk3d)
+        root.put("palette3d", project.palette3d.key)
+        root.put("elevDusk", project.elevDusk)
+        root.put("elevPalette", project.elevPalette.key)
+        root.put("ratePerSqft", project.ratePerSqft)
+
+        val floorsArray = JSONArray()
+        for (i in 0 until 4) {
+            val floorArr = JSONArray()
+            val blocks = project.floorBlocks.getOrElse(i) { emptyList() }
+            for (b in blocks) {
+                val obj = JSONObject()
+                obj.put("id", b.id)
+                obj.put("type", b.type)
+                obj.put("label", b.label)
+                obj.put("color", String.format("#%06X", (0xFFFFFF and b.colorHex.toInt())))
+                obj.put("x", b.x.toDouble())
+                obj.put("y", b.y.toDouble())
+                obj.put("w", b.w.toDouble())
+                obj.put("h", b.h.toDouble())
+                obj.put("wall", b.wallThickness.toDouble())
+                obj.put("door", b.door.key)
+                obj.put("win", b.window.key)
+                obj.put("locked", b.locked)
+                floorArr.put(obj)
+            }
+            floorsArray.put(floorArr)
+        }
+        root.put("floorBlocks", floorsArray)
+        return root.toString(2)
+    }
+
+    fun fromJson(json: String): HouseProject? {
+        return try {
+            val root = JSONObject(json)
+            val plotW = root.optDouble("plotW", 20.0).toFloat().coerceIn(5f, 500f)
+            val plotL = root.optDouble("plotL", 40.0).toFloat().coerceIn(5f, 500f)
+            val floors = root.optInt("floors", 2).coerceIn(1, 4)
+            val activeFloor = root.optInt("activeFloor", 0).coerceIn(0, floors - 1)
+
+            val parsedFloors = mutableListOf<List<RoomBlock>>()
+            val floorsArr = root.optJSONArray("floorBlocks")
+            for (i in 0 until 4) {
+                val blockList = mutableListOf<RoomBlock>()
+                val arr = floorsArr?.optJSONArray(i)
+                if (arr != null) {
+                    for (j in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(j) ?: continue
+                        blockList.add(
+                            RoomBlock(
+                                id = obj.optString("id", "b_${i}_$j"),
+                                type = obj.optString("type", "bedroom"),
+                                label = obj.optString("label", "Room"),
+                                colorHex = parseHexColor(obj.optString("color", "#3B82F6")),
+                                x = obj.optDouble("x", 0.0).toFloat().coerceAtLeast(0f),
+                                y = obj.optDouble("y", 0.0).toFloat().coerceAtLeast(0f),
+                                w = obj.optDouble("w", 8.0).toFloat().coerceAtLeast(0.5f),
+                                h = obj.optDouble("h", 8.0).toFloat().coerceAtLeast(0.5f),
+                                wallThickness = obj.optDouble("wall", 0.38).toFloat(),
+                                door = BlockSide.fromKey(obj.optString("door", "none")),
+                                window = BlockSide.fromKey(obj.optString("win", "none")),
+                                locked = obj.optBoolean("locked", false)
+                            )
+                        )
+                    }
+                }
+                parsedFloors.add(blockList)
+            }
+
+            HouseProject(
+                lang = root.optString("lang", "en"),
+                unit = root.optString("unit", "ft"),
+                plotW = plotW,
+                plotL = plotL,
+                facing = root.optString("facing", "East"),
+                floors = floors,
+                activeFloor = activeFloor,
+                blueprint = root.optBoolean("blueprint", true),
+                showVastu = root.optBoolean("showVastu", false),
+                snap = root.optDouble("snap", 0.5).toFloat(),
+                dusk3d = root.optBoolean("dusk3d", true),
+                palette3d = Palette3D.fromKey(root.optString("palette3d", "lightblue")),
+                elevDusk = root.optBoolean("elevDusk", true),
+                elevPalette = Palette3D.fromKey(root.optString("elevPalette", "lightblue")),
+                ratePerSqft = root.optInt("ratePerSqft", 1650).coerceIn(1100, 3200),
+                floorBlocks = parsedFloors
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun parseHexColor(hex: String): Long {
+        return try {
+            val clean = hex.trim().removePrefix("#")
+            val rgb = clean.toLong(16)
+            if (clean.length == 6) (0xFF000000L or rgb) else rgb
+        } catch (_: Exception) {
+            0xFF3B82F6L
+        }
+    }
+}
