@@ -18,14 +18,35 @@ private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
-        if (FirebaseApp.getApps(context).isEmpty()) {
+        val hasGoogleAppId = context.resources.getIdentifier(
+            "google_app_id",
+            "string",
+            context.packageName
+        ) != 0
+
+        if (!hasGoogleAppId) {
+            Log.e(
+                TAG,
+                "google_app_id resource is missing from this APK. Ensure app/google-services.json is present during Gradle build."
+            )
+            return
+        }
+
+        val app = if (FirebaseApp.getApps(context).isEmpty()) {
             FirebaseApp.initializeApp(context)
+        } else {
+            FirebaseApp.getInstance()
+        }
+
+        if (app == null) {
+            Log.e(TAG, "FirebaseApp.initializeApp returned null. Verify app/google-services.json matches applicationId=${context.packageName}.")
+            return
         }
 
         if (BuildConfig.DEBUG) {
             val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
             if (!debugToken.isNullOrEmpty()) {
-                val persistenceKey = FirebaseApp.getInstance().persistenceKey
+                val persistenceKey = app.persistenceKey
                 val prefs = context.getSharedPreferences(
                     "$DEBUG_STORE_PREFIX$persistenceKey",
                     Context.MODE_PRIVATE

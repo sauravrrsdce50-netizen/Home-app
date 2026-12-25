@@ -707,6 +707,8 @@ class AuroViewModel(application: Application) : AndroidViewModel(application) {
         val raw = (e.message ?: e.localizedMessage).orEmpty()
         val lower = raw.lowercase()
         return when {
+            "default firebaseapp is not initialized" in lower || "firebaseapp.initializeapp" in lower ->
+                "Firebase is not configured in this APK (app/google-services.json was missing when built). Add app/google-services.json to your GitHub repo or GOOGLE_SERVICES_JSON secret and rebuild the APK."
             "403" in lower || "app check" in lower || "appcheck" in lower || "attestation" in lower ->
                 "Gemini blocked by Firebase App Check (HTTP 403). If running a sideloaded Debug APK outside the preview emulator, register the device's App Check debug token in Firebase Console or install a release build."
             "unable to resolve host" in lower || "failed to connect" in lower || "network" in lower ->

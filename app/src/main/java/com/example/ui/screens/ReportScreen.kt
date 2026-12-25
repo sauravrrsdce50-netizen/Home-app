@@ -2,9 +2,12 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.SquareFoot
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -49,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.ReportCalculator
+import com.example.model.StructuralSummary
 import com.example.model.formatDimension
 import com.example.ui.AiTextUiState
 import com.example.ui.AuroUiState
@@ -355,6 +360,12 @@ fun ReportScreen(
                 }
             }
 
+            // IS 456:2000 Structural Design Table
+            Is456StructuralTableCard(
+                structural = report.structural,
+                floors = project.floors
+            )
+
             // Live Vastu Analyzer
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -551,3 +562,180 @@ private fun KpiCard(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Is456StructuralTableCard(
+    structural: StructuralSummary,
+    floors: Int
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.testTag("is456_structural_table_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.Default.TableChart,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary
+                )
+                Column {
+                    Text(
+                        text = "Structural Design Table (IS 456:2000)",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    Text(
+                        text = "Limit State Method • G+${floors - 1} • Max Bay ${structural.maxSpanFt}'",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            // Key IS 456:2000 Design Parameters Strip
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ParamChip("Concrete: ${structural.concreteGrade}")
+                ParamChip("Steel: ${structural.steelGrade}")
+                ParamChip("Exposure: ${structural.exposureClass}")
+                ParamChip("SBC: ${structural.assumedSbcKnM2} kN/m²")
+                ParamChip("Max W/C: ${structural.maxWcRatio}")
+                ParamChip("Min Cement: ${structural.minCementKgM3} kg/m³")
+                ParamChip("Est. Pu: ${structural.estColumnLoadKn} kN")
+                ParamChip("Ld: ${structural.developmentLength}")
+            }
+
+            // Horizontally scrollable table so columns stay clean on mobile screens
+            val hScroll = rememberScrollState()
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .horizontalScroll(hScroll)
+                ) {
+                    // Header row
+                    Row(
+                        modifier = Modifier
+                            .background(MaterialTheme.colorScheme.secondaryContainer)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TableCell("Member", 142.dp, isHeader = true)
+                        TableCell("Size / Thick.", 144.dp, isHeader = true)
+                        TableCell("Main Steel", 174.dp, isHeader = true)
+                        TableCell("Stirrups / Dist.", 138.dp, isHeader = true)
+                        TableCell("Cover • Clause", 136.dp, isHeader = true)
+                    }
+
+                    structural.rows.forEachIndexed { idx, row ->
+                        val rowBg = if (idx % 2 == 0) {
+                            MaterialTheme.colorScheme.surface
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .background(rowBg)
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TableCell(row.member, 142.dp, isMember = true)
+                            TableCell(row.sizeSpec, 144.dp)
+                            TableCell(row.mainSteel, 174.dp)
+                            TableCell(row.tiesOrDist, 138.dp)
+                            TableCell(row.coverAndClause, 136.dp)
+                        }
+                        if (idx < structural.rows.lastIndex) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                modifier = Modifier.width(754.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    Icons.Default.Info,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = "Swipe table horizontally to view all columns. Preliminary sizing per IS 456:2000 & IS 875 (2 kN/m² live load); verify final drawings with a licensed structural engineer after soil SBC testing and IS 1893 seismic checks.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ParamChip(label: String) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+@Composable
+private fun TableCell(
+    text: String,
+    width: androidx.compose.ui.unit.Dp,
+    isHeader: Boolean = false,
+    isMember: Boolean = false
+) {
+    Text(
+        text = text,
+        style = when {
+            isHeader -> MaterialTheme.typography.labelMedium
+            isMember -> MaterialTheme.typography.labelLarge
+            else -> MaterialTheme.typography.bodySmall
+        },
+        fontWeight = when {
+            isHeader -> FontWeight.Bold
+            isMember -> FontWeight.SemiBold
+            else -> FontWeight.Normal
+        },
+        color = when {
+            isHeader -> MaterialTheme.colorScheme.onSecondaryContainer
+            isMember -> MaterialTheme.colorScheme.primary
+            else -> MaterialTheme.colorScheme.onSurface
+        },
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .width(width)
+            .padding(end = 8.dp)
+    )
+}
+
