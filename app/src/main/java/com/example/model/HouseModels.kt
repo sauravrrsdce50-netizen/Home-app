@@ -5,10 +5,28 @@ import java.util.UUID
 
 enum class AppTab(val labelEn: String, val labelHi: String) {
     STUDIO("2D Studio", "2D स्टूडियो"),
-    QUICK("Quick AI", "क्विक स्टार्ट"),
+    QUICK("Auto Plan", "प्लान व इम्पोर्ट"),
     VIEW_3D("3D Model", "3D मॉडल"),
     ELEVATION("Elevation", "एलिवेशन"),
     REPORT("Report", "वास्तु व खर्च")
+}
+
+object StudioOfficeInfo {
+    const val NAME = "Aura design"
+    const val TAGLINE = "CREATIVE BUILDING DESIGN"
+    const val ADDRESS_LINE_1 = "Opposite of Chanakya National Law University"
+    const val ADDRESS_LINE_2 = "New Bengali Tola, Patna - 800001"
+    const val FULL_ADDRESS = "Opposite of Chanakya National Law University, New Bengali Tola, Patna - 800001"
+    const val MOBILE = "7903239874"
+}
+
+enum class ElevationViewMode(val key: String, val label: String) {
+    FRONT("front", "Front"),
+    REAR("rear", "Rear"),
+    LEFT("left", "Left"),
+    RIGHT("right", "Right"),
+    SECTION_AA("sec_aa", "Section A-A"),
+    SECTION_BB("sec_bb", "Section B-B")
 }
 
 enum class BlockSide(val key: String, val label: String) {
@@ -92,10 +110,13 @@ data class RoomBlock(
     val wallThickness: Float = 0.38f,
     val door: BlockSide = BlockSide.BOTTOM,
     val window: BlockSide = BlockSide.NONE,
-    val locked: Boolean = false
+    val locked: Boolean = false,
+    val doorWidthFt: Float = 3.0f,
+    val windowWidthFt: Float = 4.0f
 ) {
     val color: Color get() = Color(colorHex)
     val areaSqFt: Float get() = w * h
+    val wallThicknessInches: Float get() = wallThickness * 12f
 }
 
 data class HouseProject(
@@ -114,7 +135,13 @@ data class HouseProject(
     val elevDusk: Boolean = true,
     val elevPalette: Palette3D = Palette3D.LIGHT_BLUE,
     val ratePerSqft: Int = 1650,
-    val floorBlocks: List<List<RoomBlock>> = listOf(emptyList(), emptyList(), emptyList(), emptyList())
+    val floorBlocks: List<List<RoomBlock>> = listOf(emptyList(), emptyList(), emptyList(), emptyList()),
+    val outerWallInches: Float = 9.0f,
+    val innerWallInches: Float = 4.5f,
+    val showFurniture: Boolean = true,
+    val showDoorsWindows: Boolean = true,
+    val officeAddress: String = StudioOfficeInfo.FULL_ADDRESS,
+    val officeMobile: String = StudioOfficeInfo.MOBILE
 ) {
     val currentBlocks: List<RoomBlock>
         get() = floorBlocks.getOrElse(activeFloor) { emptyList() }

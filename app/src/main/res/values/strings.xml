@@ -4,8 +4,8 @@
     <string name="app_name_hindi">ऑरा डिज़ाइन</string>
     <string name="nav_studio">2D Studio</string>
     <string name="nav_studio_hi">2D स्टूडियो</string>
-    <string name="nav_quick">Quick AI</string>
-    <string name="nav_quick_hi">क्विक स्टार्ट</string>
+    <string name="nav_quick">Auto Plan</string>
+    <string name="nav_quick_hi">प्लान व इम्पोर्ट</string>
     <string name="nav_3d">3D Model</string>
     <string name="nav_3d_hi">3D मॉडल</string>
     <string name="nav_elevation">Elevation</string>

@@ -22,13 +22,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Assessment
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.HomeWork
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.outlined.Assessment
-import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.HomeWork
 import androidx.compose.material.icons.outlined.ViewInAr
@@ -289,7 +289,7 @@ private fun AuroTopBar(
 
 private fun tabIcon(tab: AppTab, selected: Boolean): ImageVector = when (tab) {
     AppTab.STUDIO -> if (selected) Icons.Filled.GridView else Icons.Outlined.GridView
-    AppTab.QUICK -> if (selected) Icons.Filled.AutoAwesome else Icons.Outlined.AutoAwesome
+    AppTab.QUICK -> if (selected) Icons.Filled.DocumentScanner else Icons.Outlined.DocumentScanner
     AppTab.VIEW_3D -> if (selected) Icons.Filled.ViewInAr else Icons.Outlined.ViewInAr
     AppTab.ELEVATION -> if (selected) Icons.Filled.HomeWork else Icons.Outlined.HomeWork
     AppTab.REPORT -> if (selected) Icons.Filled.Assessment else Icons.Outlined.Assessment

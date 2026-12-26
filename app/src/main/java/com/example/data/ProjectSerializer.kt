@@ -4,6 +4,7 @@ import com.example.model.BlockSide
 import com.example.model.HouseProject
 import com.example.model.Palette3D
 import com.example.model.RoomBlock
+import com.example.model.StudioOfficeInfo
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -26,6 +27,12 @@ object ProjectSerializer {
         root.put("elevDusk", project.elevDusk)
         root.put("elevPalette", project.elevPalette.key)
         root.put("ratePerSqft", project.ratePerSqft)
+        root.put("outerWallInches", project.outerWallInches.toDouble())
+        root.put("innerWallInches", project.innerWallInches.toDouble())
+        root.put("showFurniture", project.showFurniture)
+        root.put("showDoorsWindows", project.showDoorsWindows)
+        root.put("officeAddress", project.officeAddress)
+        root.put("officeMobile", project.officeMobile)
 
         val floorsArray = JSONArray()
         for (i in 0 until 4) {
@@ -45,6 +52,8 @@ object ProjectSerializer {
                 obj.put("door", b.door.key)
                 obj.put("win", b.window.key)
                 obj.put("locked", b.locked)
+                obj.put("doorW", b.doorWidthFt.toDouble())
+                obj.put("winW", b.windowWidthFt.toDouble())
                 floorArr.put(obj)
             }
             floorsArray.put(floorArr)
@@ -79,10 +88,12 @@ object ProjectSerializer {
                                 y = obj.optDouble("y", 0.0).toFloat().coerceAtLeast(0f),
                                 w = obj.optDouble("w", 8.0).toFloat().coerceAtLeast(0.5f),
                                 h = obj.optDouble("h", 8.0).toFloat().coerceAtLeast(0.5f),
-                                wallThickness = obj.optDouble("wall", 0.38).toFloat(),
+                                wallThickness = obj.optDouble("wall", 0.38).toFloat().coerceIn(0f, 2.0f),
                                 door = BlockSide.fromKey(obj.optString("door", "none")),
                                 window = BlockSide.fromKey(obj.optString("win", "none")),
-                                locked = obj.optBoolean("locked", false)
+                                locked = obj.optBoolean("locked", false),
+                                doorWidthFt = obj.optDouble("doorW", 3.0).toFloat().coerceIn(1.5f, 8.0f),
+                                windowWidthFt = obj.optDouble("winW", 4.0).toFloat().coerceIn(1.5f, 10.0f)
                             )
                         )
                     }
@@ -106,7 +117,13 @@ object ProjectSerializer {
                 elevDusk = root.optBoolean("elevDusk", true),
                 elevPalette = Palette3D.fromKey(root.optString("elevPalette", "lightblue")),
                 ratePerSqft = root.optInt("ratePerSqft", 1650).coerceIn(1100, 3200),
-                floorBlocks = parsedFloors
+                floorBlocks = parsedFloors,
+                outerWallInches = root.optDouble("outerWallInches", 9.0).toFloat().coerceIn(2f, 24f),
+                innerWallInches = root.optDouble("innerWallInches", 4.5).toFloat().coerceIn(2f, 18f),
+                showFurniture = root.optBoolean("showFurniture", true),
+                showDoorsWindows = root.optBoolean("showDoorsWindows", true),
+                officeAddress = root.optString("officeAddress", StudioOfficeInfo.FULL_ADDRESS).ifBlank { StudioOfficeInfo.FULL_ADDRESS },
+                officeMobile = root.optString("officeMobile", StudioOfficeInfo.MOBILE).ifBlank { StudioOfficeInfo.MOBILE }
             )
         } catch (_: Exception) {
             null

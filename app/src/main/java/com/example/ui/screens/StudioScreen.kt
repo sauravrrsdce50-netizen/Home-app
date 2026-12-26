@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -21,9 +22,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.AddBox
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.Chair
+import androidx.compose.material.icons.filled.DoorFront
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Grid4x4
 import androidx.compose.material.icons.filled.Layers
@@ -52,14 +55,15 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.ReportCalculator
 import com.example.model.formatDimension
-import com.example.ui.AiPlanUiState
 import com.example.ui.AuroUiState
 import com.example.ui.AuroViewModel
 import com.example.ui.components.BlockInspectorSheet
 import com.example.ui.components.CadPlanCanvas
 import com.example.ui.components.PlotAndBlocksSheet
 import com.example.util.CadExportUtils
+import com.example.util.CompleteDrawingsExporter
 import com.example.util.ExportUtils
 import java.util.Locale
 
@@ -70,6 +74,9 @@ fun StudioScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val logoBitmap = remember(context) {
+        runCatching { BitmapFactory.decodeResource(context.resources, R.drawable.aura_logo) }.getOrNull()
+    }
     val project = uiState.project
     var showBlocksSheet by remember { mutableStateOf(false) }
     var showInspectorSheet by remember { mutableStateOf(false) }
@@ -100,9 +107,24 @@ fun StudioScreen(
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(CadExportUtils.generateSketchUpObj(project).toByteArray(Charsets.UTF_8))
                 }
-                viewModel.notifyMessage("Saved SketchUp 3D model (.obj). Open via SketchUp → File → Import.")
+                viewModel.notifyMessage("Saved SketchUp 3D model (.obj). Save .mtl too for full materials!")
             } catch (_: Exception) {
                 viewModel.notifyMessage("Could not save SketchUp .obj file")
+            }
+        }
+    }
+
+    val saveSketchUpMtlLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(CadExportUtils.generateSketchUpMtl().toByteArray(Charsets.UTF_8))
+                }
+                viewModel.notifyMessage("Saved SketchUp materials (aura_design_3d_sketch.mtl)!")
+            } catch (_: Exception) {
+                viewModel.notifyMessage("Could not save .mtl materials file")
             }
         }
     }
@@ -112,12 +134,28 @@ fun StudioScreen(
     ) { uri ->
         if (uri != null) {
             try {
+                val report = ReportCalculator.calculate(project, uiState.structuralInputs)
                 context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(CadExportUtils.generateAutoCadDxf(project).toByteArray(Charsets.UTF_8))
+                    out.write(CompleteDrawingsExporter.generateCompleteDrawingSetDxf(project, report).toByteArray(Charsets.UTF_8))
                 }
-                viewModel.notifyMessage("Saved CAD / DWG-compatible drawing (.dxf). Opens in AutoCAD & DWG editors.")
+                viewModel.notifyMessage("Saved complete 5-sheet CAD / DWG (.dxf) drawing set!")
             } catch (_: Exception) {
                 viewModel.notifyMessage("Could not save CAD .dxf file")
+            }
+        }
+    }
+
+    val saveDrawingSetPdfLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val report = ReportCalculator.calculate(project, uiState.structuralInputs)
+                val bytes = CompleteDrawingsExporter.generateCompleteDrawingSetPdf(project, report, logoBitmap)
+                context.contentResolver.openOutputStream(uri)?.use { out -> out.write(bytes) }
+                viewModel.notifyMessage("Saved 9-sheet PDF drawing set with Aura logo & Patna title block!")
+            } catch (_: Exception) {
+                viewModel.notifyMessage("Could not save Drawing Set PDF")
             }
         }
     }
@@ -235,6 +273,22 @@ fun StudioScreen(
                     modifier = Modifier.testTag("vastu_chip")
                 )
 
+                FilterChip(
+                    selected = project.showFurniture,
+                    onClick = { viewModel.toggleFurniture() },
+                    leadingIcon = { Icon(Icons.Default.Chair, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("Furniture") },
+                    modifier = Modifier.testTag("furniture_chip")
+                )
+
+                FilterChip(
+                    selected = project.showDoorsWindows,
+                    onClick = { viewModel.toggleDoorsWindows() },
+                    leadingIcon = { Icon(Icons.Default.DoorFront, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text("D/W") },
+                    modifier = Modifier.testTag("doors_windows_chip")
+                )
+
                 IconButton(
                     onClick = { viewModel.triggerFitView() },
                     modifier = Modifier.testTag("fit_view_button")
@@ -266,15 +320,31 @@ fun StudioScreen(
                             text = { Text("Save for SketchUp (.obj)") },
                             onClick = {
                                 showExportMenu = false
-                                saveSketchUpLauncher.launch("aura_design_model.obj")
+                                saveSketchUpLauncher.launch("aura_design_3d_sketch.obj")
                             },
                             modifier = Modifier.testTag("export_sketchup_menu_item")
                         )
                         DropdownMenuItem(
-                            text = { Text("Save CAD / DWG (.dxf)") },
+                            text = { Text("Save Materials (.mtl)") },
                             onClick = {
                                 showExportMenu = false
-                                saveDxfLauncher.launch("aura_design_plan.dxf")
+                                saveSketchUpMtlLauncher.launch("aura_design_3d_sketch.mtl")
+                            },
+                            modifier = Modifier.testTag("export_sketchup_mtl_menu_item")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Save Complete Set (9-Sheet PDF)") },
+                            onClick = {
+                                showExportMenu = false
+                                saveDrawingSetPdfLauncher.launch("aura_design_complete_drawings.pdf")
+                            },
+                            modifier = Modifier.testTag("export_complete_pdf_menu_item")
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Save Complete CAD / DWG (.dxf)") },
+                            onClick = {
+                                showExportMenu = false
+                                saveDxfLauncher.launch("aura_design_complete_cad.dxf")
                             },
                             modifier = Modifier.testTag("export_dxf_menu_item")
                         )
@@ -328,9 +398,9 @@ fun StudioScreen(
                 }
             }
 
-            // Dismissible Gemini AI summary banner when a plan was generated by AI
-            val aiPlan = uiState.aiPlanState
-            if (aiPlan is AiPlanUiState.Success) {
+            // Dismissible summary banner when a plan was imported from DXF/photo
+            val importBanner = uiState.lastImportBanner
+            if (importBanner != null) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
@@ -346,20 +416,20 @@ fun StudioScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            Icons.Default.AutoAwesome,
+                            Icons.Default.DocumentScanner,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = aiPlan.summary,
+                            text = importBanner,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        IconButton(onClick = { viewModel.dismissAiPlanState() }) {
+                        IconButton(onClick = { viewModel.dismissImportBanner() }) {
                             Icon(
                                 Icons.Default.Close,
                                 contentDescription = "Dismiss summary",
@@ -432,9 +502,12 @@ fun StudioScreen(
             onAddBlock = viewModel::addBlock,
             onSaveJson = { saveJsonLauncher.launch("aura_design_project.json") },
             onLoadJson = { loadJsonLauncher.launch(arrayOf("application/json", "*/*")) },
-            onExportSketchUp = { saveSketchUpLauncher.launch("aura_design_model.obj") },
-            onExportDxf = { saveDxfLauncher.launch("aura_design_plan.dxf") },
-            onClearFloor = viewModel::clearCurrentFloor
+            onExportSketchUp = { saveSketchUpLauncher.launch("aura_design_3d_sketch.obj") },
+            onExportDxf = { saveDxfLauncher.launch("aura_design_complete_cad.dxf") },
+            onClearFloor = viewModel::clearCurrentFloor,
+            onSetDefaultWalls = viewModel::setDefaultWalls,
+            onApplyDefaultWallsToAll = viewModel::applyDefaultWallsToExisting,
+            onUpdateOfficeInfo = viewModel::updateOfficeInfo
         )
     }
 

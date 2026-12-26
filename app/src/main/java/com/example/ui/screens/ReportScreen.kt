@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
+import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,13 +30,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Architecture
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Functions
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SquareFoot
@@ -44,7 +46,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -68,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -75,17 +77,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.model.ReportCalculator
 import com.example.model.StructuralInputs
 import com.example.model.StructuralSummary
+import com.example.model.StudioOfficeInfo
 import com.example.model.formatDimension
-import com.example.ui.AiTextUiState
 import com.example.ui.AuroUiState
 import com.example.ui.AuroViewModel
+import com.example.ui.components.BeamScheduleAndSectionCard
 import com.example.ui.theme.AuroAmberSoft
 import com.example.ui.theme.AuroSuccess
 import com.example.ui.theme.AuroSuccessSoft
 import com.example.ui.theme.AuroSuccessText
+import com.example.util.CompleteDrawingsExporter
 import com.example.util.ReportExportUtils
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -97,6 +102,9 @@ fun ReportScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val logoBitmap = remember(context) {
+        runCatching { BitmapFactory.decodeResource(context.resources, R.drawable.aura_logo) }.getOrNull()
+    }
     val project = uiState.project
     val inputs = uiState.structuralInputs
     val report = remember(project, inputs) { ReportCalculator.calculate(project, inputs) }
@@ -131,8 +139,38 @@ fun ReportScreen(
         }
     }
 
+    val saveCompletePdfLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val bytes = CompleteDrawingsExporter.generateCompleteDrawingSetPdf(project, report, logoBitmap)
+                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                viewModel.notifyMessage("Saved 9-sheet Drawing Set PDF with Aura logo & Patna title block!")
+            } catch (_: Exception) {
+                viewModel.notifyMessage("Could not save Complete Drawing Set PDF")
+            }
+        }
+    }
+
+    val saveCompleteDxfLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val dxf = CompleteDrawingsExporter.generateCompleteDrawingSetDxf(project, report)
+                context.contentResolver.openOutputStream(uri)?.use { it.write(dxf.toByteArray(Charsets.UTF_8)) }
+                viewModel.notifyMessage("Saved 5-sheet CAD / DWG-compatible (.dxf) set! Open in AutoCAD or DWG FastView.")
+            } catch (_: Exception) {
+                viewModel.notifyMessage("Could not save Complete CAD .dxf file")
+            }
+        }
+    }
+
     val onDownloadPdf = { savePdfLauncher.launch("aura_design_report.pdf") }
     val onDownloadExcel = { saveExcelLauncher.launch("aura_design_structural.xlsx") }
+    val onDownloadCompletePdf = { saveCompletePdfLauncher.launch("aura_design_complete_drawings.pdf") }
+    val onDownloadCompleteDxf = { saveCompleteDxfLauncher.launch("aura_design_complete_cad.dxf") }
 
     Column(
         modifier = modifier
@@ -145,58 +183,93 @@ fun ReportScreen(
             modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Export & Download Bar (PDF + Excel Sheet)
+            // Export & Download Bar (Complete Drawing Set PDF + CAD/DWG + Report PDF + Excel)
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
-                        onClick = onDownloadPdf,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFDC2626),
-                            contentColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("download_pdf_button")
+                    Text(
+                        text = "Complete Drawing Set (Arch • Structural • Centre Line • Beams)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            Icons.Default.PictureAsPdf,
-                            contentDescription = "Download PDF report",
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Download PDF", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Button(
+                            onClick = onDownloadCompletePdf,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("download_complete_pdf_button")
+                        ) {
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("9-Sheet PDF", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        Button(
+                            onClick = onDownloadCompleteDxf,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = MaterialTheme.colorScheme.onSecondary
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("download_complete_dxf_button")
+                        ) {
+                            Icon(Icons.Default.Architecture, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("CAD/DWG (.dxf)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                    Button(
-                        onClick = onDownloadExcel,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF15803D),
-                            contentColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("download_excel_button")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            Icons.Default.GridOn,
-                            contentDescription = "Download Excel spreadsheet",
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Excel (.xlsx)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        OutlinedButton(
+                            onClick = onDownloadPdf,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("download_pdf_button")
+                        ) {
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = "Download PDF report", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("BOQ Report PDF", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        OutlinedButton(
+                            onClick = onDownloadExcel,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("download_excel_button")
+                        ) {
+                            Icon(Icons.Default.GridOn, contentDescription = "Download Excel spreadsheet", modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Excel (.xlsx)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
+                    Text(
+                        text = "Includes Aura design Patna title block & Mob: ${project.officeMobile} on every sheet. Open .dxf in AutoCAD / DWG FastView.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
@@ -246,114 +319,14 @@ fun ReportScreen(
                 onDownloadExcel = onDownloadExcel
             )
 
+            // Interactive Beam Checks, Longitudinal & Cross-Section Details + Beam Schedule
+            BeamScheduleAndSectionCard(structural = report.structural)
+
             // IS 456:2000 Structural Design Table
             Is456StructuralTableCard(
                 structural = report.structural,
                 floors = project.floors
             )
-
-            // Gemini AI Vastu & Design Audit Card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)),
-                shape = RoundedCornerShape(14.dp)
-            ) {
-                val auditState = uiState.aiAuditState
-                val isAuditing = auditState is AiTextUiState.Loading || auditState is AiTextUiState.Streaming
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                        Text(
-                            text = "Gemini AI Vastu & Design Audit",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                    }
-
-                    Button(
-                        onClick = { viewModel.runAiVastuAudit() },
-                        enabled = !isAuditing,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.secondary,
-                            contentColor = MaterialTheme.colorScheme.onSecondary
-                        ),
-                        modifier = Modifier.fillMaxWidth().testTag("ai_vastu_audit_button")
-                    ) {
-                        if (isAuditing) {
-                            CircularProgressIndicator(
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onSecondary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Analyzing plan with Gemini...")
-                        } else {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                if (auditState is AiTextUiState.Success) "Re-run AI Audit"
-                                else "Analyze My Plan with Gemini"
-                            )
-                        }
-                    }
-
-                    when (auditState) {
-                        is AiTextUiState.Streaming -> {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = auditState.text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.padding(12.dp)
-                                )
-                            }
-                        }
-                        is AiTextUiState.Success -> {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = auditState.text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    modifier = Modifier.padding(12.dp)
-                                )
-                            }
-                        }
-                        is AiTextUiState.Error -> {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.errorContainer,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
-                                    Text(
-                                        text = auditState.message,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onErrorContainer
-                                    )
-                                }
-                            }
-                        }
-                        else -> Unit
-                    }
-                }
-            }
 
             // Construction Cost Estimator
             Card(
@@ -631,6 +604,65 @@ fun ReportScreen(
                 }
             }
 
+            // Studio Office Title Block Contact Card with Aura design Logo
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth().testTag("studio_office_card")
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color.White,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f))
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.aura_logo),
+                            contentDescription = "Aura design logo",
+                            modifier = Modifier.size(56.dp).padding(3.dp)
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = "${StudioOfficeInfo.NAME} • ${StudioOfficeInfo.TAGLINE}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.secondary)
+                            Text(
+                                text = project.officeAddress,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(Icons.Default.Phone, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.secondary)
+                            Text(
+                                text = "Mob: ${project.officeMobile}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+                }
+            }
+
             Spacer(Modifier.height(12.dp))
         }
     }
@@ -774,11 +806,16 @@ private fun StructuralExcelSheetCard(
                 )
             }
 
+            Text(
+                text = "Concrete Grade (IS 456 Mix) — tap to recalculate sizes, cement & rate",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                listOf("Auto" to true, "M20" to false, "M25" to false, "M30" to false).forEach { (lbl, isAuto) ->
+                listOf("Auto" to true, "M20" to false, "M25" to false, "M30" to false, "M35" to false, "M40" to false).forEach { (lbl, isAuto) ->
                     val selected = if (isAuto) inputs.autoConcreteGrade else (!inputs.autoConcreteGrade && inputs.concreteGrade == lbl)
                     FilterChip(
                         selected = selected,
@@ -788,14 +825,56 @@ private fun StructuralExcelSheetCard(
                                 else it.copy(autoConcreteGrade = false, concreteGrade = lbl)
                             }
                         },
-                        label = { Text(lbl) }
+                        label = { Text(lbl) },
+                        modifier = Modifier.testTag("conc_grade_chip_${lbl.lowercase()}")
                     )
                 }
+            }
+
+            Text(
+                text = "Steel Grade (TMT Yield fy) — tap to recalculate Ast, steel kg & Ld",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
                 listOf("Fe 415", "Fe 500", "Fe 550").forEach { sg ->
                     FilterChip(
                         selected = inputs.steelGrade == sg,
                         onClick = { onUpdateInputs { it.copy(steelGrade = sg) } },
-                        label = { Text(sg) }
+                        label = { Text(sg) },
+                        modifier = Modifier.testTag("steel_grade_chip_${sg.replace(" ", "").lowercase()}")
+                    )
+                }
+            }
+
+            // Live Grade Adjustment Impact Summary Strip
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth().testTag("grade_impact_summary")
+            ) {
+                FlowRow(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ParamChip("${structural.concreteGrade} (${structural.fckMpa} MPa)")
+                    ParamChip("${structural.steelGrade} (${structural.fyMpa} MPa)")
+                    ParamChip("τc,max: ${String.format(Locale.US, "%.1f", structural.tauCMaxMpa)} MPa")
+                    ParamChip("Ld: ${structural.developmentLength}")
+                    ParamChip("Conc: ₹${structural.concreteRatePerM3}/m³")
+                    ParamChip("Cement: ${structural.cementBagsForRcc} bags")
+                    ParamChip("Col Asc: ${String.format(Locale.US, "%.2f", structural.columnAscPct)}%")
+                    ParamChip(
+                        String.format(
+                            Locale.US,
+                            "RCC Cost: ₹%.2f L",
+                            (structural.totalConcreteCostRs + structural.totalSteelCostRs) / 100_000f
+                        )
                     )
                 }
             }

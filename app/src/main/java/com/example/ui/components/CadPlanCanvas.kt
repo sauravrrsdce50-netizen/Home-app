@@ -396,7 +396,11 @@ fun CadPlanCanvas(
             }
         }
 
-        // Blocks
+        // Blocks with true wall thickness, furniture, door arcs, and triple-line windows
+        val wallFillArgb = (if (dark) Color(0x991E3A5F) else Color(0xFFCBD5E1)).toArgb()
+        val wallColorArgb = wallColor.toArgb()
+        val amberArgb = AuroAmber.toArgb()
+
         for (b in project.currentBlocks) {
             val isSel = b.id == selectedBlockId
             val left = ox + b.x * s
@@ -404,22 +408,22 @@ fun CadPlanCanvas(
             val bw = b.w * s
             val bh = b.h * s
 
-            val fillAlpha = if (dark) 0.28f else 0.22f
-            val strokeWidth = if (isSel) max(4f, 0.26f * s)
-            else if (b.wallThickness > 0f) max(1.8f, b.wallThickness * 0.32f * s)
-            else 1.2f
-
-            drawRect(
-                color = b.color.copy(alpha = fillAlpha),
-                topLeft = Offset(left, top),
-                size = Size(bw, bh)
-            )
-            drawRect(
-                color = if (isSel) AuroAmber else wallColor,
-                topLeft = Offset(left, top),
-                size = Size(bw, bh),
-                style = Stroke(width = strokeWidth)
-            )
+            drawIntoCanvas { canvas ->
+                ArchitecturalSymbols.drawRoomWallAndDetails(
+                    canvas = canvas.nativeCanvas,
+                    b = b,
+                    ox = ox,
+                    oy = oy,
+                    scale = s,
+                    dark = dark,
+                    isSelected = isSel,
+                    showFurniture = project.showFurniture,
+                    showDoorsWindows = project.showDoorsWindows,
+                    wallColorArgb = wallColorArgb,
+                    wallFillArgb = wallFillArgb,
+                    accentArgb = amberArgb
+                )
+            }
 
             // Staircase treads
             if (b.type == "stair") {
@@ -466,7 +470,6 @@ fun CadPlanCanvas(
                         strokeWidth = 2.2f,
                         pathEffect = dashPath
                     )
-                    // Subtle side wall hatching rails
                     drawLine(lineColor.copy(alpha = 0.45f), Offset(left + 4f, top), Offset(left + 4f, top + bh), 1.2f)
                     drawLine(lineColor.copy(alpha = 0.45f), Offset(left + bw - 4f, top), Offset(left + bw - 4f, top + bh), 1.2f)
                 } else {
@@ -483,39 +486,15 @@ fun CadPlanCanvas(
                 }
             }
 
-            // Column solid fill
+            // Column solid fill with diagonal X hatch
             if (b.type == "column") {
                 drawRect(
                     color = Color(0xFFEF4444),
                     topLeft = Offset(left, top),
                     size = Size(bw, bh)
                 )
-            }
-
-            // Door indicator (amber)
-            if (b.door != BlockSide.NONE) {
-                val dw = min(2.6f, min(b.w, b.h) * 0.45f) * s
-                val stroke = max(4f, 0.25f * s)
-                when (b.door) {
-                    BlockSide.BOTTOM -> drawLine(AuroAmber, Offset(left + bw / 2f - dw / 2f, top + bh), Offset(left + bw / 2f + dw / 2f, top + bh), stroke)
-                    BlockSide.TOP -> drawLine(AuroAmber, Offset(left + bw / 2f - dw / 2f, top), Offset(left + bw / 2f + dw / 2f, top), stroke)
-                    BlockSide.LEFT -> drawLine(AuroAmber, Offset(left, top + bh / 2f - dw / 2f), Offset(left, top + bh / 2f + dw / 2f), stroke)
-                    BlockSide.RIGHT -> drawLine(AuroAmber, Offset(left + bw, top + bh / 2f - dw / 2f), Offset(left + bw, top + bh / 2f + dw / 2f), stroke)
-                    BlockSide.NONE -> Unit
-                }
-            }
-
-            // Window indicator (sky blue)
-            if (b.window != BlockSide.NONE) {
-                val ww = min(3.2f, min(b.w, b.h) * 0.5f) * s
-                val stroke = max(4f, 0.25f * s)
-                when (b.window) {
-                    BlockSide.BOTTOM -> drawLine(AuroSky, Offset(left + bw / 2f - ww / 2f, top + bh), Offset(left + bw / 2f + ww / 2f, top + bh), stroke)
-                    BlockSide.TOP -> drawLine(AuroSky, Offset(left + bw / 2f - ww / 2f, top), Offset(left + bw / 2f + ww / 2f, top), stroke)
-                    BlockSide.LEFT -> drawLine(AuroSky, Offset(left, top + bh / 2f - ww / 2f), Offset(left, top + bh / 2f + ww / 2f), stroke)
-                    BlockSide.RIGHT -> drawLine(AuroSky, Offset(left + bw, top + bh / 2f - ww / 2f), Offset(left + bw, top + bh / 2f + ww / 2f), stroke)
-                    BlockSide.NONE -> Unit
-                }
+                drawLine(Color.White.copy(alpha = 0.7f), Offset(left, top), Offset(left + bw, top + bh), 1.2f)
+                drawLine(Color.White.copy(alpha = 0.7f), Offset(left + bw, top), Offset(left, top + bh), 1.2f)
             }
 
             // Labels & dimensions

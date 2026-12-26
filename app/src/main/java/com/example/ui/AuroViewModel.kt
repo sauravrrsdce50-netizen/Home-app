@@ -1,17 +1,15 @@
 package com.example.ui
 
 import android.app.Application
-import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ProjectRepository
 import com.example.data.ProjectSerializer
-import com.example.data.ai.AiChatMessage
-import com.example.data.ai.AuroGeminiService
 import com.example.data.db.AuroDatabase
 import com.example.model.AppTab
 import com.example.model.BlockSide
 import com.example.model.BlockTypeSpec
+import com.example.model.ElevationViewMode
 import com.example.model.GenerationOptions
 import com.example.model.HouseProject
 import com.example.model.Palette3D
@@ -21,9 +19,7 @@ import com.example.model.RoomBlock
 import com.example.model.StairPosition
 import com.example.model.StructuralInputs
 import com.example.model.snapValue
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,23 +33,6 @@ import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
 
-private const val TAG = "AuroViewModel"
-
-sealed interface AiPlanUiState {
-    data object Idle : AiPlanUiState
-    data object Loading : AiPlanUiState
-    data class Success(val summary: String) : AiPlanUiState
-    data class Error(val message: String) : AiPlanUiState
-}
-
-sealed interface AiTextUiState {
-    data object Idle : AiTextUiState
-    data object Loading : AiTextUiState
-    data class Streaming(val text: String) : AiTextUiState
-    data class Success(val text: String) : AiTextUiState
-    data class Error(val message: String) : AiTextUiState
-}
-
 data class AuroUiState(
     val isLoading: Boolean = true,
     val activeTab: AppTab = AppTab.STUDIO,
@@ -63,11 +42,10 @@ data class AuroUiState(
     val canRedo: Boolean = false,
     val cutawayFloor: Float = 2f,
     val fitTrigger: Int = 0,
-    val aiPlanState: AiPlanUiState = AiPlanUiState.Idle,
-    val aiAuditState: AiTextUiState = AiTextUiState.Idle,
-    val chatMessages: List<AiChatMessage> = emptyList(),
-    val chatState: AiTextUiState = AiTextUiState.Idle,
-    val structuralInputs: StructuralInputs = StructuralInputs()
+    val lastImportBanner: String? = null,
+    val structuralInputs: StructuralInputs = StructuralInputs(),
+    val elevationViewMode: ElevationViewMode = ElevationViewMode.FRONT,
+    val sketchMode3d: Boolean = false
 ) {
     val selectedBlock: RoomBlock?
         get() = selectedBlockId?.let { id -> project.currentBlocks.firstOrNull { it.id == id } }
@@ -76,7 +54,6 @@ data class AuroUiState(
 class AuroViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = ProjectRepository(AuroDatabase.getInstance(application).projectDao())
-    private val geminiService = AuroGeminiService()
 
     private val _uiState = MutableStateFlow(AuroUiState())
     val uiState: StateFlow<AuroUiState> = _uiState.asStateFlow()
@@ -166,6 +143,63 @@ class AuroViewModel(application: Application) : AndroidViewModel(application) {
         updateProject { it.copy(showVastu = !it.showVastu) }
     }
 
+    fun toggleFurniture() {
+        updateProject { p ->
+            val next = !p.showFurniture
+            emitMessage(if (next) "Furniture layout shown" else "Furniture layout hidden")
+            p.copy(showFurniture = next)
+        }
+    }
+
+    fun toggleDoorsWindows() {
+        updateProject { p ->
+            val next = !p.showDoorsWindows
+            emitMessage(if (next) "Doors & windows shown" else "Doors & windows hidden")
+            p.copy(showDoorsWindows = next)
+        }
+    }
+
+    fun setDefaultWalls(outerInches: Float, innerInches: Float) {
+        updateProject { p ->
+            p.copy(
+                outerWallInches = outerInches.coerceIn(2f, 24f),
+                innerWallInches = innerInches.coerceIn(2f, 18f)
+            )
+        }
+    }
+
+    fun applyDefaultWallsToExisting() {
+        updateProject(recordUndo = true) { p ->
+            val outerFt = p.outerWallInches / 12f
+            val innerFt = p.innerWallInches / 12f
+            val updatedFloors = p.floorBlocks.map { floor ->
+                floor.map { b ->
+                    if (b.type == "parking" || b.type == "gate" || b.type == "passage" || b.type == "ots" || b.type == "column") {
+                        b
+                    } else {
+                        val touchesBoundary = b.x <= 0.6f || b.y <= 0.6f ||
+                            b.x + b.w >= p.plotW - 0.6f || b.y + b.h >= p.plotL - 0.6f
+                        val wt = if (touchesBoundary || b.type == "shop") outerFt else innerFt
+                        b.copy(wallThickness = wt)
+                    }
+                }
+            }
+            p.copy(floorBlocks = updatedFloors)
+        }
+        val proj = _uiState.value.project
+        emitMessage("Applied ${proj.outerWallInches}\" outer / ${proj.innerWallInches}\" inner walls to all rooms")
+    }
+
+    fun updateOfficeInfo(address: String, mobile: String) {
+        updateProject { p ->
+            p.copy(
+                officeAddress = address.trim().ifEmpty { p.officeAddress },
+                officeMobile = mobile.trim().ifEmpty { p.officeMobile }
+            )
+        }
+        emitMessage("Updated drawing title block details")
+    }
+
     fun setSnap(snap: Float) {
         updateProject { it.copy(snap = snap) }
     }
@@ -247,6 +281,18 @@ class AuroViewModel(application: Application) : AndroidViewModel(application) {
         val p = _uiState.value.project
         val bw = min(spec.defaultW, p.plotW)
         val bh = min(spec.defaultH, p.plotL)
+        val isOpenType = spec.type == "parking" || spec.type == "gate" || spec.type == "passage" || spec.type == "ots"
+        val defaultWallFt = if (isOpenType) 0f else if (spec.type == "shop") p.outerWallInches / 12f else p.innerWallInches / 12f
+        val defaultDoorW = when (spec.type) {
+            "bath", "store", "puja" -> 2.5f
+            "living", "shop" -> 3.5f
+            else -> 3.0f
+        }
+        val defaultWinW = when (spec.type) {
+            "bath", "store", "puja" -> 2.5f
+            "living", "shop" -> 5.0f
+            else -> 4.0f
+        }
         val newBlock = RoomBlock(
             type = spec.type,
             label = spec.label,
@@ -255,9 +301,11 @@ class AuroViewModel(application: Application) : AndroidViewModel(application) {
             y = snapValue(max(0f, (p.plotL - bh) / 2f), p.snap),
             w = bw,
             h = bh,
-            wallThickness = if (spec.type == "parking" || spec.type == "gate" || spec.type == "passage") 0f else 0.38f,
+            wallThickness = defaultWallFt,
             door = if (spec.type == "gate" || spec.type == "column" || spec.type == "ots" || spec.type == "passage") BlockSide.NONE else BlockSide.BOTTOM,
-            window = BlockSide.NONE
+            window = if (isOpenType || spec.type == "column") BlockSide.NONE else BlockSide.TOP,
+            doorWidthFt = defaultDoorW,
+            windowWidthFt = defaultWinW
         )
         updateProject(recordUndo = true) { proj ->
             val mutableFloors = proj.floorBlocks.toMutableList()
@@ -510,6 +558,14 @@ class AuroViewModel(application: Application) : AndroidViewModel(application) {
         updateProject { it.copy(elevPalette = palette) }
     }
 
+    fun setElevationViewMode(mode: ElevationViewMode) {
+        _uiState.update { it.copy(elevationViewMode = mode) }
+    }
+
+    fun toggleSketchMode3d() {
+        _uiState.update { it.copy(sketchMode3d = !it.sketchMode3d) }
+    }
+
     fun setCostRate(rate: Int) {
         updateProject { it.copy(ratePerSqft = rate.coerceIn(1100, 3200)) }
     }
@@ -547,190 +603,30 @@ class AuroViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
-    fun generatePlanWithGemini(
-        requirementText: String,
-        stairPosition: StairPosition,
-        beds: Int
+    fun importProjectFromPlan(
+        newProject: HouseProject,
+        bannerMessage: String,
+        switchToStudio: Boolean = false
     ) {
-        if (_uiState.value.aiPlanState is AiPlanUiState.Loading) return
-        val snapshot = _uiState.value.project
-        _uiState.update { it.copy(aiPlanState = AiPlanUiState.Loading) }
-
-        viewModelScope.launch {
-            try {
-                val aiPlan = geminiService.generateFloorPlan(
-                    currentProject = snapshot,
-                    requirementsText = requirementText,
-                    stairPosition = stairPosition,
-                    bedrooms = beds
-                )
-                val upperFloor = PlanGenerator.copyForUpperFloor(aiPlan.blocks)
-                updateProject(recordUndo = true) { p ->
-                    p.copy(
-                        plotW = aiPlan.plotW,
-                        plotL = aiPlan.plotL,
-                        facing = aiPlan.facing,
-                        floors = aiPlan.floors,
-                        activeFloor = 0,
-                        floorBlocks = listOf(aiPlan.blocks, upperFloor, emptyList(), emptyList())
-                    )
-                }
-                _uiState.update {
-                    it.copy(
-                        selectedBlockId = null,
-                        cutawayFloor = aiPlan.floors.toFloat(),
-                        aiPlanState = AiPlanUiState.Success(aiPlan.summary),
-                        activeTab = AppTab.STUDIO,
-                        fitTrigger = it.fitTrigger + 1
-                    )
-                }
-                emitMessage("Gemini AI created ${aiPlan.blocks.size} editable blocks!")
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Gemini floor plan generation timed out", e)
-                _uiState.update {
-                    it.copy(aiPlanState = AiPlanUiState.Error("Gemini AI timed out. Please try again."))
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Gemini floor plan generation failed", e)
-                _uiState.update {
-                    it.copy(
-                        aiPlanState = AiPlanUiState.Error(
-                            formatAiError(e, "Failed to generate floor plan with Gemini AI.")
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    fun dismissAiPlanState() {
-        _uiState.update { it.copy(aiPlanState = AiPlanUiState.Idle) }
-    }
-
-    fun sendArchitectChatMessage(message: String) {
-        val trimmed = message.trim()
-        if (trimmed.isEmpty()) return
-        if (_uiState.value.chatState is AiTextUiState.Loading ||
-            _uiState.value.chatState is AiTextUiState.Streaming
-        ) return
-
-        val priorHistory = _uiState.value.chatMessages
-        val projectSnapshot = _uiState.value.project
+        pushHistory(_uiState.value.project.floorBlocks)
+        scheduleSave(newProject)
         _uiState.update {
             it.copy(
-                chatMessages = it.chatMessages + AiChatMessage(isUser = true, text = trimmed),
-                chatState = AiTextUiState.Loading
+                project = newProject,
+                selectedBlockId = null,
+                cutawayFloor = newProject.floors.toFloat(),
+                canUndo = undoStack.isNotEmpty(),
+                canRedo = redoStack.isNotEmpty(),
+                lastImportBanner = bannerMessage,
+                activeTab = if (switchToStudio) AppTab.STUDIO else it.activeTab,
+                fitTrigger = it.fitTrigger + 1
             )
         }
-
-        viewModelScope.launch {
-            try {
-                val reply = geminiService.streamArchitectChat(
-                    project = projectSnapshot,
-                    history = priorHistory,
-                    userMessage = trimmed,
-                    onChunk = { accumulated ->
-                        _uiState.update { it.copy(chatState = AiTextUiState.Streaming(accumulated)) }
-                    }
-                )
-                if (reply.isNotBlank()) {
-                    _uiState.update {
-                        it.copy(
-                            chatMessages = it.chatMessages + AiChatMessage(isUser = false, text = reply),
-                            chatState = AiTextUiState.Success(reply)
-                        )
-                    }
-                } else {
-                    _uiState.update {
-                        it.copy(chatState = AiTextUiState.Error("Gemini returned an empty response."))
-                    }
-                }
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Gemini architect chat timed out", e)
-                _uiState.update {
-                    it.copy(chatState = AiTextUiState.Error("Request timed out. Please try again."))
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Gemini architect chat failed", e)
-                _uiState.update {
-                    it.copy(
-                        chatState = AiTextUiState.Error(
-                            formatAiError(e, "Gemini chat failed. Check connection and try again.")
-                        )
-                    )
-                }
-            }
-        }
+        emitMessage(bannerMessage)
     }
 
-    fun clearArchitectChat() {
-        _uiState.update { it.copy(chatMessages = emptyList(), chatState = AiTextUiState.Idle) }
-    }
-
-    fun runAiVastuAudit() {
-        if (_uiState.value.aiAuditState is AiTextUiState.Loading ||
-            _uiState.value.aiAuditState is AiTextUiState.Streaming
-        ) return
-
-        val projectSnapshot = _uiState.value.project
-        _uiState.update { it.copy(aiAuditState = AiTextUiState.Loading) }
-
-        viewModelScope.launch {
-            try {
-                val result = geminiService.streamVastuAudit(
-                    project = projectSnapshot,
-                    onChunk = { accumulated ->
-                        _uiState.update { it.copy(aiAuditState = AiTextUiState.Streaming(accumulated)) }
-                    }
-                )
-                if (result.isNotBlank()) {
-                    _uiState.update { it.copy(aiAuditState = AiTextUiState.Success(result)) }
-                } else {
-                    _uiState.update {
-                        it.copy(aiAuditState = AiTextUiState.Error("Gemini returned an empty Vastu report."))
-                    }
-                }
-            } catch (e: TimeoutCancellationException) {
-                Log.e(TAG, "Gemini Vastu audit timed out", e)
-                _uiState.update {
-                    it.copy(aiAuditState = AiTextUiState.Error("Audit timed out. Please try again."))
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Gemini Vastu audit failed", e)
-                _uiState.update {
-                    it.copy(
-                        aiAuditState = AiTextUiState.Error(
-                            formatAiError(e, "Failed to run AI Vastu audit.")
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    private fun formatAiError(e: Exception, fallback: String): String {
-        val raw = (e.message ?: e.localizedMessage).orEmpty()
-        val lower = raw.lowercase()
-        return when {
-            "default firebaseapp is not initialized" in lower || "firebaseapp.initializeapp" in lower ->
-                "Firebase is not configured in this APK (app/google-services.json was missing when built). Add app/google-services.json to your GitHub repo or GOOGLE_SERVICES_JSON secret and rebuild the APK."
-            "403" in lower || "app check" in lower || "appcheck" in lower || "attestation" in lower ->
-                "Gemini blocked by Firebase App Check (HTTP 403). If running a sideloaded Debug APK outside the preview emulator, register the device's App Check debug token in Firebase Console or install a release build."
-            "unable to resolve host" in lower || "failed to connect" in lower || "network" in lower ->
-                "No internet connection. Please connect to Wi-Fi or mobile data and try again."
-            "429" in lower || "quota" in lower || "resource exhausted" in lower || "rate limit" in lower ->
-                "Gemini rate limit reached. Please wait a moment and try again."
-            "400" in lower ->
-                "Gemini could not process the request format (HTTP 400). Try shortening or rephrasing your prompt."
-            raw.isNotBlank() -> raw
-            else -> fallback
-        }
+    fun dismissImportBanner() {
+        _uiState.update { it.copy(lastImportBanner = null) }
     }
 
     fun notifyMessage(message: String) {
