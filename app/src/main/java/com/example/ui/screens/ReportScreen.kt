@@ -146,7 +146,7 @@ fun ReportScreen(
             try {
                 val bytes = CompleteDrawingsExporter.generateCompleteDrawingSetPdf(project, report, logoBitmap)
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                viewModel.notifyMessage("Saved 9-sheet Drawing Set PDF with Aura logo & Patna title block!")
+                viewModel.notifyMessage("Saved 10-sheet PDF (incl. Column Marking & 4-Side Sections) with Aura logo!")
             } catch (_: Exception) {
                 viewModel.notifyMessage("Could not save Complete Drawing Set PDF")
             }
@@ -160,7 +160,7 @@ fun ReportScreen(
             try {
                 val dxf = CompleteDrawingsExporter.generateCompleteDrawingSetDxf(project, report)
                 context.contentResolver.openOutputStream(uri)?.use { it.write(dxf.toByteArray(Charsets.UTF_8)) }
-                viewModel.notifyMessage("Saved 5-sheet CAD / DWG-compatible (.dxf) set! Open in AutoCAD or DWG FastView.")
+                viewModel.notifyMessage("Saved 7-sheet A3 layered CAD (.dxf) with Column Marking & 4 Sections! Open in AutoCAD / DWG FastView.")
             } catch (_: Exception) {
                 viewModel.notifyMessage("Could not save Complete CAD .dxf file")
             }
@@ -219,7 +219,7 @@ fun ReportScreen(
                         ) {
                             Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("9-Sheet PDF", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("10-Sheet PDF", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Button(
                             onClick = onDownloadCompleteDxf,
@@ -234,7 +234,7 @@ fun ReportScreen(
                         ) {
                             Icon(Icons.Default.Architecture, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("CAD/DWG (.dxf)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("A3 CAD (.dxf)", maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     Row(
@@ -266,7 +266,7 @@ fun ReportScreen(
                         }
                     }
                     Text(
-                        text = "Includes Aura design Patna title block & Mob: ${project.officeMobile} on every sheet. Open .dxf in AutoCAD / DWG FastView.",
+                        text = "A3 Landscape layered .dxf (22 CAD layers) + Column Marking + 4-Side Sections + Aura Patna title block (${project.officeMobile}). Save as .dwg in AutoCAD / DWG FastView.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -9,9 +9,17 @@ object PlanGenerator {
     private fun snap(v: Float): Float = max(1f, round(v * 2f) / 2f)
     private fun round2(v: Float): Float = round(v * 100f) / 100f
 
-    fun generateDefaultPlan(plotW: Float, plotL: Float, opts: GenerationOptions = GenerationOptions()): List<RoomBlock> {
+    fun generateDefaultPlan(
+        plotW: Float,
+        plotL: Float,
+        opts: GenerationOptions = GenerationOptions(),
+        outerWallIn: Float = 9.0f,
+        innerWallIn: Float = 4.5f
+    ): List<RoomBlock> {
         val w = plotW.coerceIn(5f, 500f)
         val l = plotL.coerceIn(5f, 500f)
+        val outerFt = round2(outerWallIn.coerceIn(2f, 24f) / 12f)
+        val innerFt = round2(innerWallIn.coerceIn(2f, 18f) / 12f)
         val blocks = mutableListOf<RoomBlock>()
 
         // Extreme wide shallow strip (e.g. 50 x 7)
@@ -21,7 +29,7 @@ object PlanGenerator {
             blocks.add(
                 RoomBlock(
                     type = "stair", label = "Staircase", colorHex = 0xFFA855F7,
-                    x = 0f, y = 0f, w = stW, h = l, wallThickness = 0.75f,
+                    x = 0f, y = 0f, w = stW, h = l, wallThickness = outerFt,
                     door = BlockSide.BOTTOM, window = BlockSide.NONE
                 )
             )
@@ -31,7 +39,7 @@ object PlanGenerator {
             blocks.add(
                 RoomBlock(
                     type = "kitchen", label = "Kitchen", colorHex = 0xFFF97316,
-                    x = round2(cx), y = 0f, w = kitW, h = l, wallThickness = 0.38f,
+                    x = round2(cx), y = 0f, w = kitW, h = l, wallThickness = innerFt,
                     door = BlockSide.BOTTOM, window = BlockSide.TOP
                 )
             )
@@ -41,7 +49,7 @@ object PlanGenerator {
             blocks.add(
                 RoomBlock(
                     type = "bath", label = "Toilet", colorHex = 0xFF06B6D4,
-                    x = round2(cx), y = 0f, w = bathW, h = l, wallThickness = 0.38f,
+                    x = round2(cx), y = 0f, w = bathW, h = l, wallThickness = innerFt,
                     door = BlockSide.BOTTOM, window = BlockSide.TOP
                 )
             )
@@ -52,7 +60,7 @@ object PlanGenerator {
             blocks.add(
                 RoomBlock(
                     type = "living", label = "Living Hall", colorHex = 0xFF0EA5E9,
-                    x = round2(cx), y = 0f, w = hallW, h = l, wallThickness = 0.38f,
+                    x = round2(cx), y = 0f, w = hallW, h = l, wallThickness = innerFt,
                     door = BlockSide.BOTTOM, window = BlockSide.BOTTOM
                 )
             )
@@ -68,7 +76,7 @@ object PlanGenerator {
                             type = if (i == 0) "master" else "bedroom",
                             label = if (i == 0) "Master Bed" else "Bedroom ${i + 1}",
                             colorHex = if (i == 0) 0xFF2563EB else 0xFF3B82F6,
-                            x = round2(cx), y = 0f, w = rw, h = l, wallThickness = 0.75f,
+                            x = round2(cx), y = 0f, w = rw, h = l, wallThickness = innerFt,
                             door = BlockSide.BOTTOM, window = BlockSide.BOTTOM
                         )
                     )
@@ -111,7 +119,7 @@ object PlanGenerator {
         blocks.add(
             RoomBlock(
                 type = "stair", label = "Staircase", colorHex = 0xFFA855F7,
-                x = round2(sx), y = round2(sy), w = stW, h = round2(sh), wallThickness = 0.75f,
+                x = round2(sx), y = round2(sy), w = stW, h = round2(sh), wallThickness = outerFt,
                 door = BlockSide.BOTTOM, window = BlockSide.NONE
             )
         )
@@ -130,7 +138,7 @@ object PlanGenerator {
                     RoomBlock(
                         type = "shop", label = "Shop", colorHex = 0xFFEC4899,
                         x = round2(frontStartX), y = round2(l - frontH), w = shW, h = frontH,
-                        wallThickness = 0.75f, door = BlockSide.BOTTOM, window = BlockSide.BOTTOM
+                        wallThickness = outerFt, door = BlockSide.BOTTOM, window = BlockSide.BOTTOM
                     )
                 )
                 if (frontRemW - shW >= 4f) {
@@ -156,7 +164,7 @@ object PlanGenerator {
                     RoomBlock(
                         type = "living", label = "Drawing Room", colorHex = 0xFF0EA5E9,
                         x = round2(frontStartX), y = round2(l - frontH), w = frontRemW, h = frontH,
-                        wallThickness = 0.75f, door = BlockSide.BOTTOM, window = BlockSide.BOTTOM
+                        wallThickness = outerFt, door = BlockSide.BOTTOM, window = BlockSide.BOTTOM
                     )
                 )
             }
@@ -175,7 +183,7 @@ object PlanGenerator {
                     label = if (i == 0) "Master Bed" else "Bedroom 2",
                     colorHex = if (i == 0) 0xFF2563EB else 0xFF3B82F6,
                     x = round2(backStartX + bw * i), y = 0f, w = rw, h = backH,
-                    wallThickness = 0.75f, door = BlockSide.BOTTOM, window = BlockSide.TOP
+                    wallThickness = innerFt, door = BlockSide.BOTTOM, window = BlockSide.TOP
                 )
             )
         }
@@ -193,14 +201,14 @@ object PlanGenerator {
                 RoomBlock(
                     type = "kitchen", label = "Kitchen", colorHex = 0xFFF97316,
                     x = round2(midStartX), y = round2(backH), w = kitW, h = kitH,
-                    wallThickness = 0.38f, door = BlockSide.RIGHT, window = BlockSide.LEFT
+                    wallThickness = innerFt, door = BlockSide.RIGHT, window = BlockSide.LEFT
                 )
             )
             blocks.add(
                 RoomBlock(
                     type = "bath", label = "Bath / WC", colorHex = 0xFF06B6D4,
                     x = round2(midStartX), y = round2(backH + kitH), w = kitW, h = remBathH,
-                    wallThickness = 0.38f, door = BlockSide.RIGHT, window = BlockSide.LEFT
+                    wallThickness = innerFt, door = BlockSide.RIGHT, window = BlockSide.LEFT
                 )
             )
 
@@ -213,14 +221,14 @@ object PlanGenerator {
                     RoomBlock(
                         type = "puja", label = "Puja", colorHex = 0xFFF59E0B,
                         x = round2(hallX + hallW - pW), y = round2(backH), w = pW, h = pH,
-                        wallThickness = 0.38f, door = BlockSide.LEFT, window = BlockSide.NONE
+                        wallThickness = innerFt, door = BlockSide.LEFT, window = BlockSide.NONE
                     )
                 )
                 blocks.add(
                     RoomBlock(
                         type = "living", label = "Living / Dining", colorHex = 0xFF0EA5E9,
                         x = hallX, y = round2(backH), w = round2(hallW - pW), h = midH,
-                        wallThickness = 0.38f, door = BlockSide.BOTTOM, window = BlockSide.RIGHT
+                        wallThickness = innerFt, door = BlockSide.BOTTOM, window = BlockSide.RIGHT
                     )
                 )
             } else if (hallW >= 4f) {
@@ -228,7 +236,7 @@ object PlanGenerator {
                     RoomBlock(
                         type = "living", label = "Living / Dining", colorHex = 0xFF0EA5E9,
                         x = hallX, y = round2(backH), w = hallW, h = midH,
-                        wallThickness = 0.38f, door = BlockSide.BOTTOM, window = BlockSide.RIGHT
+                        wallThickness = innerFt, door = BlockSide.BOTTOM, window = BlockSide.RIGHT
                     )
                 )
             }
@@ -238,7 +246,7 @@ object PlanGenerator {
                     RoomBlock(
                         type = "ots", label = "OTS", colorHex = 0xFF94A3B8,
                         x = round2(w - 4f), y = round2(backH + midH - 4f), w = 4f, h = 4f,
-                        wallThickness = 0.38f, door = BlockSide.NONE, window = BlockSide.NONE
+                        wallThickness = innerFt, door = BlockSide.NONE, window = BlockSide.NONE
                     )
                 )
             }

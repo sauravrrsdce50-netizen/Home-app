@@ -138,7 +138,7 @@ fun StudioScreen(
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(CompleteDrawingsExporter.generateCompleteDrawingSetDxf(project, report).toByteArray(Charsets.UTF_8))
                 }
-                viewModel.notifyMessage("Saved complete 5-sheet CAD / DWG (.dxf) drawing set!")
+                viewModel.notifyMessage("Saved 7-sheet A3 layered CAD/DWG (.dxf) set with Column Marking & 4-Side Sections!")
             } catch (_: Exception) {
                 viewModel.notifyMessage("Could not save CAD .dxf file")
             }
@@ -153,7 +153,7 @@ fun StudioScreen(
                 val report = ReportCalculator.calculate(project, uiState.structuralInputs)
                 val bytes = CompleteDrawingsExporter.generateCompleteDrawingSetPdf(project, report, logoBitmap)
                 context.contentResolver.openOutputStream(uri)?.use { out -> out.write(bytes) }
-                viewModel.notifyMessage("Saved 9-sheet PDF drawing set with Aura logo & Patna title block!")
+                viewModel.notifyMessage("Saved 10-sheet PDF set (incl. Column Marking & 4-Side Sections)!")
             } catch (_: Exception) {
                 viewModel.notifyMessage("Could not save Drawing Set PDF")
             }
@@ -289,6 +289,13 @@ fun StudioScreen(
                     modifier = Modifier.testTag("doors_windows_chip")
                 )
 
+                FilterChip(
+                    selected = project.showColumns,
+                    onClick = { viewModel.toggleShowColumns() },
+                    label = { Text("Cols") },
+                    modifier = Modifier.testTag("columns_overlay_chip")
+                )
+
                 IconButton(
                     onClick = { viewModel.triggerFitView() },
                     modifier = Modifier.testTag("fit_view_button")
@@ -333,7 +340,7 @@ fun StudioScreen(
                             modifier = Modifier.testTag("export_sketchup_mtl_menu_item")
                         )
                         DropdownMenuItem(
-                            text = { Text("Save Complete Set (9-Sheet PDF)") },
+                            text = { Text("Save Complete Set (10-Sheet PDF)") },
                             onClick = {
                                 showExportMenu = false
                                 saveDrawingSetPdfLauncher.launch("aura_design_complete_drawings.pdf")
@@ -341,10 +348,10 @@ fun StudioScreen(
                             modifier = Modifier.testTag("export_complete_pdf_menu_item")
                         )
                         DropdownMenuItem(
-                            text = { Text("Save Complete CAD / DWG (.dxf)") },
+                            text = { Text("Save A3 Layered CAD/DWG (.dxf)") },
                             onClick = {
                                 showExportMenu = false
-                                saveDxfLauncher.launch("aura_design_complete_cad.dxf")
+                                saveDxfLauncher.launch("aura_design_a3_layered_cad.dxf")
                             },
                             modifier = Modifier.testTag("export_dxf_menu_item")
                         )
@@ -503,10 +510,16 @@ fun StudioScreen(
             onSaveJson = { saveJsonLauncher.launch("aura_design_project.json") },
             onLoadJson = { loadJsonLauncher.launch(arrayOf("application/json", "*/*")) },
             onExportSketchUp = { saveSketchUpLauncher.launch("aura_design_3d_sketch.obj") },
-            onExportDxf = { saveDxfLauncher.launch("aura_design_complete_cad.dxf") },
+            onExportDxf = { saveDxfLauncher.launch("aura_design_a3_layered_cad.dxf") },
             onClearFloor = viewModel::clearCurrentFloor,
             onSetDefaultWalls = viewModel::setDefaultWalls,
+            onSetUniformInnerWalls = viewModel::setUniformInnerWalls,
             onApplyDefaultWallsToAll = viewModel::applyDefaultWallsToExisting,
+            onSetColumnSize = viewModel::setColumnSize,
+            onAutoPlaceColumns = viewModel::autoPlaceColumns,
+            onAddCustomColumn = { viewModel.addCustomColumn() },
+            onUpdateCustomColumn = { id, x, y -> viewModel.updateCustomColumn(id, x, y) },
+            onDeleteCustomColumn = viewModel::deleteCustomColumn,
             onUpdateOfficeInfo = viewModel::updateOfficeInfo
         )
     }

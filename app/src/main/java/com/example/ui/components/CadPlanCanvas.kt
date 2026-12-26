@@ -541,5 +541,24 @@ fun CadPlanCanvas(
                 }
             }
         }
+
+        // Live RCC Column Marking Overlay (snapped to wall intersections & plot corners)
+        if (project.showColumns) {
+            val colPlan = com.example.model.ColumnLayoutEngine.resolve(project)
+            drawIntoCanvas { canvas ->
+                ArchitecturalSymbols.drawColumnOverlay(
+                    canvas = canvas.nativeCanvas,
+                    plan = colPlan,
+                    ox = ox,
+                    oy = oy,
+                    plotW = w,
+                    plotL = l,
+                    scale = s,
+                    dark = dark,
+                    showGrid = true,
+                    showLabels = true
+                )
+            }
+        }
     }
 }

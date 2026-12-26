@@ -29,10 +29,28 @@ object ProjectSerializer {
         root.put("ratePerSqft", project.ratePerSqft)
         root.put("outerWallInches", project.outerWallInches.toDouble())
         root.put("innerWallInches", project.innerWallInches.toDouble())
+        root.put("uniformInnerWalls", project.uniformInnerWalls)
         root.put("showFurniture", project.showFurniture)
         root.put("showDoorsWindows", project.showDoorsWindows)
+        root.put("showColumns", project.showColumns)
+        root.put("columnWidthIn", project.columnWidthIn.toDouble())
+        root.put("columnDepthIn", project.columnDepthIn.toDouble())
         root.put("officeAddress", project.officeAddress)
         root.put("officeMobile", project.officeMobile)
+
+        val colsArr = JSONArray()
+        for (c in project.customColumns) {
+            val co = JSONObject()
+            co.put("id", c.id)
+            co.put("label", c.label)
+            co.put("x", c.x.toDouble())
+            co.put("y", c.y.toDouble())
+            co.put("wIn", c.widthIn.toDouble())
+            co.put("dIn", c.depthIn.toDouble())
+            co.put("custom", c.isCustom)
+            colsArr.put(co)
+        }
+        root.put("customColumns", colsArr)
 
         val floorsArray = JSONArray()
         for (i in 0 until 4) {
@@ -54,6 +72,10 @@ object ProjectSerializer {
                 obj.put("locked", b.locked)
                 obj.put("doorW", b.doorWidthFt.toDouble())
                 obj.put("winW", b.windowWidthFt.toDouble())
+                obj.put("doorOff", b.doorOffsetRatio.toDouble())
+                obj.put("doorH", b.doorHeightFt.toDouble())
+                obj.put("doorType", b.doorType)
+                obj.put("doorIn", b.doorSwingIn)
                 floorArr.put(obj)
             }
             floorsArray.put(floorArr)
@@ -69,6 +91,25 @@ object ProjectSerializer {
             val plotL = root.optDouble("plotL", 40.0).toFloat().coerceIn(5f, 500f)
             val floors = root.optInt("floors", 2).coerceIn(1, 4)
             val activeFloor = root.optInt("activeFloor", 0).coerceIn(0, floors - 1)
+
+            val parsedCols = mutableListOf<com.example.model.CustomColumn>()
+            val cArr = root.optJSONArray("customColumns")
+            if (cArr != null) {
+                for (i in 0 until cArr.length()) {
+                    val co = cArr.optJSONObject(i) ?: continue
+                    parsedCols.add(
+                        com.example.model.CustomColumn(
+                            id = co.optString("id", "col_${i + 1}"),
+                            label = co.optString("label", "C${i + 1}"),
+                            x = co.optDouble("x", 0.0).toFloat().coerceIn(0f, plotW),
+                            y = co.optDouble("y", 0.0).toFloat().coerceIn(0f, plotL),
+                            widthIn = co.optDouble("wIn", 9.0).toFloat().coerceIn(6f, 36f),
+                            depthIn = co.optDouble("dIn", 12.0).toFloat().coerceIn(6f, 36f),
+                            isCustom = co.optBoolean("custom", true)
+                        )
+                    )
+                }
+            }
 
             val parsedFloors = mutableListOf<List<RoomBlock>>()
             val floorsArr = root.optJSONArray("floorBlocks")
@@ -93,7 +134,11 @@ object ProjectSerializer {
                                 window = BlockSide.fromKey(obj.optString("win", "none")),
                                 locked = obj.optBoolean("locked", false),
                                 doorWidthFt = obj.optDouble("doorW", 3.0).toFloat().coerceIn(1.5f, 8.0f),
-                                windowWidthFt = obj.optDouble("winW", 4.0).toFloat().coerceIn(1.5f, 10.0f)
+                                windowWidthFt = obj.optDouble("winW", 4.0).toFloat().coerceIn(1.5f, 10.0f),
+                                doorOffsetRatio = obj.optDouble("doorOff", 0.5).toFloat().coerceIn(0.12f, 0.88f),
+                                doorHeightFt = obj.optDouble("doorH", 7.0).toFloat().coerceIn(6.0f, 8.5f),
+                                doorType = obj.optString("doorType", "single").ifBlank { "single" },
+                                doorSwingIn = obj.optBoolean("doorIn", true)
                             )
                         )
                     }
@@ -120,8 +165,13 @@ object ProjectSerializer {
                 floorBlocks = parsedFloors,
                 outerWallInches = root.optDouble("outerWallInches", 9.0).toFloat().coerceIn(2f, 24f),
                 innerWallInches = root.optDouble("innerWallInches", 4.5).toFloat().coerceIn(2f, 18f),
+                uniformInnerWalls = root.optBoolean("uniformInnerWalls", true),
                 showFurniture = root.optBoolean("showFurniture", true),
                 showDoorsWindows = root.optBoolean("showDoorsWindows", true),
+                showColumns = root.optBoolean("showColumns", true),
+                columnWidthIn = root.optDouble("columnWidthIn", 9.0).toFloat().coerceIn(6f, 36f),
+                columnDepthIn = root.optDouble("columnDepthIn", 12.0).toFloat().coerceIn(6f, 36f),
+                customColumns = parsedCols,
                 officeAddress = root.optString("officeAddress", StudioOfficeInfo.FULL_ADDRESS).ifBlank { StudioOfficeInfo.FULL_ADDRESS },
                 officeMobile = root.optString("officeMobile", StudioOfficeInfo.MOBILE).ifBlank { StudioOfficeInfo.MOBILE }
             )

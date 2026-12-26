@@ -86,6 +86,7 @@ import com.example.ui.AuroViewModel
 import com.example.ui.components.ArchitecturalSymbols
 import com.example.util.CadExportUtils
 import com.example.util.ExportUtils
+import com.example.util.FirstPersonWalkthroughRenderer
 import com.example.util.WalkthroughVideoExporter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -182,35 +183,27 @@ fun View3DScreen(
     var videoExportStatus by remember { mutableStateOf("Preparing walkthrough...") }
     var exportVideoJob by remember { mutableStateOf<Job?>(null) }
 
-    // Smooth real-time room-by-room spacing walkthrough preview
+    var walkthroughPose by remember { mutableStateOf<FirstPersonWalkthroughRenderer.EyePose?>(null) }
+
+    // Smooth real-time First-Person Eye-Level Walkthrough preview (matches exported MP4!)
     LaunchedEffect(isWalkthroughPlaying, project) {
         if (!isWalkthroughPlaying) {
             walkthroughCaption = null
+            walkthroughPose = null
             focusX = 0f
             focusZ = 0f
             highlightBlockId = null
-            showSpacingGuides = false
             return@LaunchedEffect
         }
-        val previewPlan = WalkthroughVideoExporter.buildTourTimeline(project, WalkthroughVideoExporter.WalkthroughDuration.SEC_30)
+        showSpacingGuides = false
+        val path = WalkthroughVideoExporter.buildEyeLevelPath(project)
         val startMs = System.currentTimeMillis()
-        val loopMs = 24_000L
+        val loopMs = 28_000L
         while (isWalkthroughPlaying) {
             val t = ((System.currentTimeMillis() - startMs) % loopMs).toFloat() / loopMs.toFloat()
-            val cam = WalkthroughVideoExporter.sampleTimeline(previewPlan, t, project.floors)
-            yaw = cam.yaw
-            pitch = cam.pitch
-            zoom = cam.zoom
-            focusX = cam.targetX
-            focusZ = cam.targetZ
-            highlightBlockId = cam.highlightBlockId
-            showSpacingGuides = cam.showSpacingGuides
-            viewMode = cam.viewMode
-            walkthroughCaption = if (cam.roomDims.isNotBlank()) "${cam.title} • ${cam.roomDims}" else cam.title
-            if (project.dusk3d != cam.dusk) {
-                viewModel.toggleLighting3D()
-            }
-            viewModel.setCutawayFloor(cam.cutawayFloor)
+            val pose = WalkthroughVideoExporter.sampleEyeLevelPose(path, t)
+            walkthroughPose = pose
+            walkthroughCaption = pose.roomLabel
             delay(36L)
         }
     }
@@ -223,7 +216,7 @@ fun View3DScreen(
             isWalkthroughPlaying = false
             isExportingVideo = true
             videoExportProgress = 0f
-            videoExportStatus = "Starting ${selectedDuration.label} full spacing tour..."
+            videoExportStatus = "Starting ${selectedDuration.label} eye-level tour..."
             exportVideoJob = scope.launch {
                 val res = WalkthroughVideoExporter.exportToUri(
                     context = context,
@@ -544,26 +537,39 @@ fun View3DScreen(
                     }
             ) {
                 drawIntoCanvas { canvas ->
-                    render3DScene(
-                        canvas = canvas.nativeCanvas,
-                        width = size.width,
-                        height = size.height,
-                        project = project,
-                        viewMode = viewMode,
-                        dusk = dusk,
-                        yaw = yaw,
-                        pitch = pitch,
-                        zoom = zoom,
-                        buildScaleY = animBuild.value.coerceIn(0.04f, 1f),
-                        cutawayFloor = uiState.cutawayFloor,
-                        fanAngleRad = effectiveFanRad,
-                        includeFooter = false,
-                        logo = logoBitmap,
-                        targetX = focusX,
-                        targetZ = focusZ,
-                        highlightBlockId = highlightBlockId,
-                        showSpacingGuides = showSpacingGuides
-                    )
+                    val fpPose = walkthroughPose
+                    if (isWalkthroughPlaying && fpPose != null) {
+                        FirstPersonWalkthroughRenderer.renderFrame(
+                            canvas = canvas.nativeCanvas,
+                            width = size.width,
+                            height = size.height,
+                            project = project,
+                            pose = fpPose,
+                            fanAngleRad = effectiveFanRad,
+                            warmLighting = true
+                        )
+                    } else {
+                        render3DScene(
+                            canvas = canvas.nativeCanvas,
+                            width = size.width,
+                            height = size.height,
+                            project = project,
+                            viewMode = viewMode,
+                            dusk = dusk,
+                            yaw = yaw,
+                            pitch = pitch,
+                            zoom = zoom,
+                            buildScaleY = animBuild.value.coerceIn(0.04f, 1f),
+                            cutawayFloor = uiState.cutawayFloor,
+                            fanAngleRad = effectiveFanRad,
+                            includeFooter = false,
+                            logo = logoBitmap,
+                            targetX = focusX,
+                            targetZ = focusZ,
+                            highlightBlockId = highlightBlockId,
+                            showSpacingGuides = showSpacingGuides
+                        )
+                    }
                 }
             }
 

@@ -44,6 +44,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -66,6 +67,7 @@ import com.example.model.BLOCK_CATALOG
 import com.example.model.BlockSide
 import com.example.model.BlockTypeSpec
 import com.example.model.COLOR_SWATCHES
+import com.example.model.ColumnLayoutEngine
 import com.example.model.HouseProject
 import com.example.model.RoomBlock
 import com.example.model.formatDimension
@@ -89,7 +91,13 @@ fun PlotAndBlocksSheet(
     onExportDxf: () -> Unit,
     onClearFloor: () -> Unit,
     onSetDefaultWalls: (Float, Float) -> Unit = { _, _ -> },
+    onSetUniformInnerWalls: (Boolean) -> Unit = {},
     onApplyDefaultWallsToAll: () -> Unit = {},
+    onSetColumnSize: (Float, Float) -> Unit = { _, _ -> },
+    onAutoPlaceColumns: () -> Unit = {},
+    onAddCustomColumn: () -> Unit = {},
+    onUpdateCustomColumn: (String, Float, Float) -> Unit = { _, _, _ -> },
+    onDeleteCustomColumn: (String) -> Unit = {},
     onUpdateOfficeInfo: (String, String) -> Unit = { _, _ -> }
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -101,8 +109,15 @@ fun PlotAndBlocksSheet(
     var innerInText by remember(project.innerWallInches) {
         mutableStateOf(String.format(java.util.Locale.US, "%.1f", project.innerWallInches).removeSuffix(".0"))
     }
+    var colWText by remember(project.columnWidthIn) {
+        mutableStateOf(String.format(java.util.Locale.US, "%.0f", project.columnWidthIn))
+    }
+    var colDText by remember(project.columnDepthIn) {
+        mutableStateOf(String.format(java.util.Locale.US, "%.0f", project.columnDepthIn))
+    }
     var officeAddrText by remember(project.officeAddress) { mutableStateOf(project.officeAddress) }
     var officeMobText by remember(project.officeMobile) { mutableStateOf(project.officeMobile) }
+    val resolvedCols = remember(project) { ColumnLayoutEngine.resolve(project) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -234,10 +249,26 @@ fun PlotAndBlocksSheet(
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
 
             Text(
-                text = "Custom Wall Widths (inches)",
+                text = "Custom Wall Widths (Uniform Internal Walls)",
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.secondary
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "Keep all internal walls same size",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Switch(
+                    checked = project.uniformInnerWalls,
+                    onCheckedChange = onSetUniformInnerWalls,
+                    modifier = Modifier.testTag("uniform_inner_walls_switch")
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -269,13 +300,14 @@ fun PlotAndBlocksSheet(
                     modifier = Modifier.weight(1f).testTag("default_inner_wall_input")
                 )
             }
+            Text("Quick Internal Wall Size:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(4.5f to "4.5\"", 9f to "9\"", 10f to "10\"", 12f to "12\"", 15f to "15\"").forEach { (inches, lbl) ->
+                listOf(4f to "4\"", 4.5f to "4.5\"", 5f to "5\"", 6f to "6\"", 9f to "9\"").forEach { (inches, lbl) ->
                     FilterChip(
-                        selected = kotlin.math.abs(project.outerWallInches - inches) < 0.1f,
+                        selected = kotlin.math.abs(project.innerWallInches - inches) < 0.15f,
                         onClick = {
-                            outerInText = lbl.removeSuffix("\"")
-                            onSetDefaultWalls(inches, project.innerWallInches)
+                            innerInText = lbl.removeSuffix("\"")
+                            onSetDefaultWalls(project.outerWallInches, inches)
                         },
                         label = { Text(lbl) }
                     )
@@ -285,7 +317,130 @@ fun PlotAndBlocksSheet(
                 onClick = onApplyDefaultWallsToAll,
                 modifier = Modifier.fillMaxWidth().testTag("apply_walls_all_button")
             ) {
-                Text("Apply Outer/Inner Wall Widths to All Rooms")
+                Text("Apply Uniform Walls to All Rooms")
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+
+            Text(
+                text = "RCC Columns — Column Marking (${resolvedCols.columns.size} Nos)",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = colWText,
+                    onValueChange = { txt ->
+                        colWText = txt
+                        txt.toFloatOrNull()?.let { v ->
+                            if (v in 6f..36f) onSetColumnSize(v, project.columnDepthIn)
+                        }
+                    },
+                    label = { Text("Col Width (in)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("column_width_input")
+                )
+                OutlinedTextField(
+                    value = colDText,
+                    onValueChange = { txt ->
+                        colDText = txt
+                        txt.toFloatOrNull()?.let { v ->
+                            if (v in 6f..36f) onSetColumnSize(project.columnWidthIn, v)
+                        }
+                    },
+                    label = { Text("Col Depth (in)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("column_depth_input")
+                )
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(9f to 9f, 9f to 12f, 9f to 15f, 12f to 12f, 12f to 15f, 12f to 18f).forEach { (cw, cd) ->
+                    FilterChip(
+                        selected = kotlin.math.abs(project.columnWidthIn - cw) < 0.2f && kotlin.math.abs(project.columnDepthIn - cd) < 0.2f,
+                        onClick = {
+                            colWText = cw.toInt().toString()
+                            colDText = cd.toInt().toString()
+                            onSetColumnSize(cw, cd)
+                        },
+                        label = { Text("${cw.toInt()}\"×${cd.toInt()}\"") }
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onAutoPlaceColumns,
+                    modifier = Modifier.weight(1f).testTag("auto_place_columns_button")
+                ) {
+                    Text("Auto-Place", maxLines = 1)
+                }
+                Button(
+                    onClick = onAddCustomColumn,
+                    modifier = Modifier.weight(1f).testTag("add_column_button")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Add Col", maxLines = 1)
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                resolvedCols.columns.take(16).forEach { col ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "${col.label} (${String.format(java.util.Locale.US, "%.1f',%.1f'", col.x, col.y)})",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            onClick = { onUpdateCustomColumn(col.id, col.x - 0.5f, col.y) },
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text("X-", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+                        }
+                        Surface(
+                            onClick = { onUpdateCustomColumn(col.id, col.x + 0.5f, col.y) },
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text("X+", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+                        }
+                        Surface(
+                            onClick = { onUpdateCustomColumn(col.id, col.x, col.y + 0.5f) },
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Text("Y+", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+                        }
+                        Surface(
+                            onClick = { onDeleteCustomColumn(col.id) },
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete ${col.label}", modifier = Modifier.size(16.dp).padding(2.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
+                        }
+                    }
+                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -676,6 +831,9 @@ fun BlockInspectorSheet(
                     }
                 }
 
+                var doorHText by remember(selectedBlock.id) {
+                    mutableStateOf(String.format(java.util.Locale.US, "%.1f", selectedBlock.doorHeightFt).removeSuffix(".0"))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = doorWText,
@@ -691,27 +849,82 @@ fun BlockInspectorSheet(
                         modifier = Modifier.weight(1f).testTag("inspector_door_width_input")
                     )
                     OutlinedTextField(
-                        value = winWText,
+                        value = doorHText,
                         onValueChange = { txt ->
-                            winWText = txt
+                            doorHText = txt
                             txt.toFloatOrNull()?.let { v ->
-                                if (v in 1.5f..10f) onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(windowWidthFt = v) }
+                                if (v in 6.0f..8.5f) onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(doorHeightFt = v) }
                             }
                         },
-                        label = { Text("Window Width (ft)") },
+                        label = { Text("Door Height (ft)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
-                        modifier = Modifier.weight(1f).testTag("inspector_window_width_input")
+                        modifier = Modifier.weight(1f).testTag("inspector_door_height_input")
                     )
                 }
+                OutlinedTextField(
+                    value = winWText,
+                    onValueChange = { txt ->
+                        winWText = txt
+                        txt.toFloatOrNull()?.let { v ->
+                            if (v in 1.5f..10f) onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(windowWidthFt = v) }
+                        }
+                    },
+                    label = { Text("Window Width (ft)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("inspector_window_width_input")
+                )
 
-                Text("Door Side (Amber Swing)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Door Wall Side", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     BlockSide.entries.forEach { side ->
                         FilterChip(
                             selected = selectedBlock.door == side,
                             onClick = { onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(door = side) } },
                             label = { Text(side.key.replaceFirstChar { it.uppercase() }) }
+                        )
+                    }
+                }
+
+                if (selectedBlock.door != BlockSide.NONE) {
+                    Text(
+                        text = "Door Position Along Wall (${(selectedBlock.doorOffsetRatio * 100).toInt()}%)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    Slider(
+                        value = selectedBlock.doorOffsetRatio.coerceIn(0.12f, 0.88f),
+                        onValueChange = { r ->
+                            onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(doorOffsetRatio = r) }
+                        },
+                        valueRange = 0.12f..0.88f,
+                        modifier = Modifier.fillMaxWidth().testTag("inspector_door_offset_slider")
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0.18f to "Left", 0.50f to "Center", 0.82f to "Right").forEach { (r, lbl) ->
+                            FilterChip(
+                                selected = kotlin.math.abs(selectedBlock.doorOffsetRatio - r) < 0.08f,
+                                onClick = { onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(doorOffsetRatio = r) } },
+                                label = { Text(lbl) },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    Text("Door Type & Swing", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("single" to "Single", "double" to "Double", "sliding" to "Sliding", "arch" to "Arch").forEach { (key, lbl) ->
+                            FilterChip(
+                                selected = selectedBlock.doorType.equals(key, ignoreCase = true),
+                                onClick = { onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(doorType = key) } },
+                                label = { Text(lbl) }
+                            )
+                        }
+                        FilterChip(
+                            selected = selectedBlock.doorSwingIn,
+                            onClick = { onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(doorSwingIn = !b.doorSwingIn) } },
+                            label = { Text(if (selectedBlock.doorSwingIn) "Swing In" else "Swing Out") }
                         )
                     }
                 }

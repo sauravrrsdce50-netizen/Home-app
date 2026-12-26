@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import com.example.model.BlockSide
+import com.example.model.ColumnMarkingPlan
 import com.example.model.HouseProject
 import com.example.model.RoomBlock
 import com.example.model.StudioOfficeInfo
@@ -118,9 +119,14 @@ object ArchitecturalSymbols {
         maskBg: Int
     ) {
         val sideLen = if (b.door == BlockSide.BOTTOM || b.door == BlockSide.TOP) bw else bh
-        val maxDw = sideLen - wtPx * 2.4f
-        if (maxDw < 10f) return
-        val dw = (b.doorWidthFt * scale).coerceIn(10f, maxDw)
+        val usableLen = sideLen - wtPx * 2.2f
+        if (usableLen < 10f) return
+        val dw = (b.doorWidthFt * scale).coerceIn(10f, usableLen)
+        val ratio = b.doorOffsetRatio.coerceIn(0.12f, 0.88f)
+        val freeTravel = max(0f, usableLen - dw)
+        val normalizedPos = ((ratio - 0.12f) / 0.76f).coerceIn(0f, 1f)
+        val startOffset = wtPx * 1.1f + freeTravel * normalizedPos
+
         val doorColor = if (dark) Color.parseColor("#FBBF24") else Color.parseColor("#B45309")
         val arcPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(190, Color.red(doorColor), Color.green(doorColor), Color.blue(doorColor))
@@ -138,41 +144,231 @@ object ArchitecturalSymbols {
             style = Paint.Style.FILL
         }
 
+        val swingSign = if (b.doorSwingIn) 1f else -1f
+        val dtype = b.doorType.lowercase()
+
         when (b.door) {
             BlockSide.BOTTOM -> {
-                val x0 = left + (bw - dw) / 2f
+                val x0 = left + startOffset
+                val x1 = x0 + dw
                 val yWallOut = top + bh
                 val yWallIn = top + bh - wtPx
-                canvas.drawRect(x0, yWallIn - 1f, x0 + dw, yWallOut + 1f, maskPaint)
-                // Hinge at left, swings inward (up)
-                canvas.drawLine(x0, yWallIn, x0, yWallIn - dw, leafPaint)
-                canvas.drawArc(RectF(x0 - dw, yWallIn - dw, x0 + dw, yWallIn + dw), 270f, 90f, false, arcPaint)
+                val yHinge = if (b.doorSwingIn) yWallIn else yWallOut
+                canvas.drawRect(x0, yWallIn - 1f, x1, yWallOut + 1f, maskPaint)
+                when (dtype) {
+                    "arch" -> {
+                        canvas.drawLine(x0, yWallIn, x1, yWallIn, arcPaint)
+                        canvas.drawLine(x0, yWallOut, x1, yWallOut, arcPaint)
+                    }
+                    "sliding" -> {
+                        val ym = (yWallIn + yWallOut) / 2f
+                        canvas.drawLine(x0, ym - 1.5f, x0 + dw * 0.62f, ym - 1.5f, leafPaint)
+                        canvas.drawLine(x0 + dw * 0.38f, ym + 1.5f, x1, ym + 1.5f, leafPaint)
+                    }
+                    "double" -> {
+                        val r = dw / 2f
+                        val yTip = yHinge - r * swingSign
+                        canvas.drawLine(x0, yHinge, x0, yTip, leafPaint)
+                        canvas.drawLine(x1, yHinge, x1, yTip, leafPaint)
+                        canvas.drawArc(RectF(x0 - r, yHinge - r, x0 + r, yHinge + r), if (b.doorSwingIn) 270f else 0f, 90f, false, arcPaint)
+                        canvas.drawArc(RectF(x1 - r, yHinge - r, x1 + r, yHinge + r), if (b.doorSwingIn) 180f else 90f, 90f, false, arcPaint)
+                    }
+                    else -> {
+                        val yTip = yHinge - dw * swingSign
+                        canvas.drawLine(x0, yHinge, x0, yTip, leafPaint)
+                        canvas.drawArc(RectF(x0 - dw, yHinge - dw, x0 + dw, yHinge + dw), if (b.doorSwingIn) 270f else 0f, 90f, false, arcPaint)
+                    }
+                }
             }
             BlockSide.TOP -> {
-                val x0 = left + (bw - dw) / 2f
+                val x0 = left + startOffset
+                val x1 = x0 + dw
                 val yWallOut = top
                 val yWallIn = top + wtPx
-                canvas.drawRect(x0, yWallOut - 1f, x0 + dw, yWallIn + 1f, maskPaint)
-                canvas.drawLine(x0, yWallIn, x0, yWallIn + dw, leafPaint)
-                canvas.drawArc(RectF(x0 - dw, yWallIn - dw, x0 + dw, yWallIn + dw), 0f, 90f, false, arcPaint)
+                val yHinge = if (b.doorSwingIn) yWallIn else yWallOut
+                canvas.drawRect(x0, yWallOut - 1f, x1, yWallIn + 1f, maskPaint)
+                when (dtype) {
+                    "arch" -> {
+                        canvas.drawLine(x0, yWallIn, x1, yWallIn, arcPaint)
+                        canvas.drawLine(x0, yWallOut, x1, yWallOut, arcPaint)
+                    }
+                    "sliding" -> {
+                        val ym = (yWallIn + yWallOut) / 2f
+                        canvas.drawLine(x0, ym - 1.5f, x0 + dw * 0.62f, ym - 1.5f, leafPaint)
+                        canvas.drawLine(x0 + dw * 0.38f, ym + 1.5f, x1, ym + 1.5f, leafPaint)
+                    }
+                    "double" -> {
+                        val r = dw / 2f
+                        val yTip = yHinge + r * swingSign
+                        canvas.drawLine(x0, yHinge, x0, yTip, leafPaint)
+                        canvas.drawLine(x1, yHinge, x1, yTip, leafPaint)
+                        canvas.drawArc(RectF(x0 - r, yHinge - r, x0 + r, yHinge + r), if (b.doorSwingIn) 0f else 270f, 90f, false, arcPaint)
+                        canvas.drawArc(RectF(x1 - r, yHinge - r, x1 + r, yHinge + r), if (b.doorSwingIn) 90f else 180f, 90f, false, arcPaint)
+                    }
+                    else -> {
+                        val yTip = yHinge + dw * swingSign
+                        canvas.drawLine(x0, yHinge, x0, yTip, leafPaint)
+                        canvas.drawArc(RectF(x0 - dw, yHinge - dw, x0 + dw, yHinge + dw), if (b.doorSwingIn) 0f else 270f, 90f, false, arcPaint)
+                    }
+                }
             }
             BlockSide.LEFT -> {
-                val y0 = top + (bh - dw) / 2f
+                val y0 = top + startOffset
+                val y1 = y0 + dw
                 val xWallOut = left
                 val xWallIn = left + wtPx
-                canvas.drawRect(xWallOut - 1f, y0, xWallIn + 1f, y0 + dw, maskPaint)
-                canvas.drawLine(xWallIn, y0, xWallIn + dw, y0, leafPaint)
-                canvas.drawArc(RectF(xWallIn - dw, y0 - dw, xWallIn + dw, y0 + dw), 0f, 90f, false, arcPaint)
+                val xHinge = if (b.doorSwingIn) xWallIn else xWallOut
+                canvas.drawRect(xWallOut - 1f, y0, xWallIn + 1f, y1, maskPaint)
+                when (dtype) {
+                    "arch" -> {
+                        canvas.drawLine(xWallIn, y0, xWallIn, y1, arcPaint)
+                        canvas.drawLine(xWallOut, y0, xWallOut, y1, arcPaint)
+                    }
+                    "sliding" -> {
+                        val xm = (xWallIn + xWallOut) / 2f
+                        canvas.drawLine(xm - 1.5f, y0, xm - 1.5f, y0 + dw * 0.62f, leafPaint)
+                        canvas.drawLine(xm + 1.5f, y0 + dw * 0.38f, xm + 1.5f, y1, leafPaint)
+                    }
+                    "double" -> {
+                        val r = dw / 2f
+                        val xTip = xHinge + r * swingSign
+                        canvas.drawLine(xHinge, y0, xTip, y0, leafPaint)
+                        canvas.drawLine(xHinge, y1, xTip, y1, leafPaint)
+                        canvas.drawArc(RectF(xHinge - r, y0 - r, xHinge + r, y0 + r), if (b.doorSwingIn) 0f else 90f, 90f, false, arcPaint)
+                        canvas.drawArc(RectF(xHinge - r, y1 - r, xHinge + r, y1 + r), if (b.doorSwingIn) 270f else 180f, 90f, false, arcPaint)
+                    }
+                    else -> {
+                        val xTip = xHinge + dw * swingSign
+                        canvas.drawLine(xHinge, y0, xTip, y0, leafPaint)
+                        canvas.drawArc(RectF(xHinge - dw, y0 - dw, xHinge + dw, y0 + dw), if (b.doorSwingIn) 0f else 90f, 90f, false, arcPaint)
+                    }
+                }
             }
             BlockSide.RIGHT -> {
-                val y0 = top + (bh - dw) / 2f
+                val y0 = top + startOffset
+                val y1 = y0 + dw
                 val xWallOut = left + bw
                 val xWallIn = left + bw - wtPx
-                canvas.drawRect(xWallIn - 1f, y0, xWallOut + 1f, y0 + dw, maskPaint)
-                canvas.drawLine(xWallIn, y0, xWallIn - dw, y0, leafPaint)
-                canvas.drawArc(RectF(xWallIn - dw, y0 - dw, xWallIn + dw, y0 + dw), 90f, 90f, false, arcPaint)
+                val xHinge = if (b.doorSwingIn) xWallIn else xWallOut
+                canvas.drawRect(xWallIn - 1f, y0, xWallOut + 1f, y1, maskPaint)
+                when (dtype) {
+                    "arch" -> {
+                        canvas.drawLine(xWallIn, y0, xWallIn, y1, arcPaint)
+                        canvas.drawLine(xWallOut, y0, xWallOut, y1, arcPaint)
+                    }
+                    "sliding" -> {
+                        val xm = (xWallIn + xWallOut) / 2f
+                        canvas.drawLine(xm - 1.5f, y0, xm - 1.5f, y0 + dw * 0.62f, leafPaint)
+                        canvas.drawLine(xm + 1.5f, y0 + dw * 0.38f, xm + 1.5f, y1, leafPaint)
+                    }
+                    "double" -> {
+                        val r = dw / 2f
+                        val xTip = xHinge - r * swingSign
+                        canvas.drawLine(xHinge, y0, xTip, y0, leafPaint)
+                        canvas.drawLine(xHinge, y1, xTip, y1, leafPaint)
+                        canvas.drawArc(RectF(xHinge - r, y0 - r, xHinge + r, y0 + r), if (b.doorSwingIn) 90f else 0f, 90f, false, arcPaint)
+                        canvas.drawArc(RectF(xHinge - r, y1 - r, xHinge + r, y1 + r), if (b.doorSwingIn) 180f else 270f, 90f, false, arcPaint)
+                    }
+                    else -> {
+                        val xTip = xHinge - dw * swingSign
+                        canvas.drawLine(xHinge, y0, xTip, y0, leafPaint)
+                        canvas.drawArc(RectF(xHinge - dw, y0 - dw, xHinge + dw, y0 + dw), if (b.doorSwingIn) 90f else 0f, 90f, false, arcPaint)
+                    }
+                }
             }
             BlockSide.NONE -> Unit
+        }
+    }
+
+    /**
+     * Draws accurately positioned RCC Columns (C1..Cn) and optional X/Y centre-line grid axes & bubbles.
+     * Reused identically by 2D Studio Canvas and the PDF "COLUMN MARKING" sheet.
+     */
+    fun drawColumnOverlay(
+        canvas: Canvas,
+        plan: ColumnMarkingPlan,
+        ox: Float,
+        oy: Float,
+        plotW: Float,
+        plotL: Float,
+        scale: Float,
+        dark: Boolean,
+        showGrid: Boolean = true,
+        showLabels: Boolean = true
+    ) {
+        val gridCol = if (dark) Color.argb(120, 248, 113, 113) else Color.argb(135, 220, 38, 38)
+        val gridPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = gridCol
+            strokeWidth = max(0.8f, scale * 0.045f)
+            pathEffect = DashPathEffect(floatArrayOf(12f, 5f, 3f, 5f), 0f)
+        }
+        val bubbleStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (dark) Color.parseColor("#F87171") else Color.parseColor("#DC2626")
+            style = Paint.Style.STROKE
+            strokeWidth = 1.1f
+        }
+        val bubbleText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (dark) Color.parseColor("#FCA5A5") else Color.parseColor("#B91C1C")
+            textAlign = Paint.Align.CENTER
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textSize = (scale * 0.55f).coerceIn(7f, 13f)
+        }
+
+        if (showGrid) {
+            val ext = max(14f, scale * 1.4f)
+            val r = (scale * 0.56f).coerceIn(7f, 13f)
+            plan.gridX.forEach { gx ->
+                val sx = ox + gx.coordFt * scale
+                canvas.drawLine(sx, oy - ext, sx, oy + plotL * scale + ext * 0.6f, gridPaint)
+                canvas.drawCircle(sx, oy - ext - r, r, bubbleStroke)
+                canvas.drawText(gx.label, sx, oy - ext - r + bubbleText.textSize * 0.34f, bubbleText)
+            }
+            plan.gridY.forEach { gy ->
+                val sy = oy + gy.coordFt * scale
+                canvas.drawLine(ox - ext, sy, ox + plotW * scale + ext * 0.6f, sy, gridPaint)
+                canvas.drawCircle(ox - ext - r, sy, r, bubbleStroke)
+                canvas.drawText(gy.label, ox - ext - r, sy + bubbleText.textSize * 0.34f, bubbleText)
+            }
+        }
+
+        val colFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (dark) Color.parseColor("#EF4444") else Color.parseColor("#1E293B")
+            style = Paint.Style.FILL
+        }
+        val colEdge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (dark) Color.WHITE else Color.parseColor("#DC2626")
+            style = Paint.Style.STROKE
+            strokeWidth = max(1.0f, scale * 0.06f)
+        }
+        val hatchP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (dark) Color.argb(185, 255, 255, 255) else Color.argb(190, 248, 113, 113)
+            strokeWidth = 0.9f
+        }
+        val lblPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (dark) Color.parseColor("#FEF08A") else Color.parseColor("#B91C1C")
+            textSize = (scale * 0.45f).coerceIn(6f, 12f)
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.LEFT
+        }
+
+        for (col in plan.columns) {
+            val cw = max(5f, (col.widthIn / 12f) * scale)
+            val ch = max(5f, (col.depthIn / 12f) * scale)
+            val cx = ox + col.x * scale
+            val cy = oy + col.y * scale
+            val left = cx - cw / 2f
+            val top = cy - ch / 2f
+            val right = cx + cw / 2f
+            val bottom = cy + ch / 2f
+            canvas.drawRect(left, top, right, bottom, colFill)
+            canvas.drawLine(left, top, right, bottom, hatchP)
+            canvas.drawLine(right, top, left, bottom, hatchP)
+            canvas.drawRect(left, top, right, bottom, colEdge)
+            if (showLabels) {
+                val tx = if (col.x > plotW - 2f) left - lblPaint.measureText(col.label) - 3f else right + 3f
+                val ty = if (col.y < 1.5f) bottom + lblPaint.textSize * 0.9f else top - 2f
+                canvas.drawText(col.label, tx, ty, lblPaint)
+            }
         }
     }
 

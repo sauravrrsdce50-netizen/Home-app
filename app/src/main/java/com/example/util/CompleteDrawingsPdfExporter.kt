@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import com.example.model.BeamDesignCheck
+import com.example.model.ColumnLayoutEngine
 import com.example.model.ElevationViewMode
 import com.example.model.HouseProject
 import com.example.model.ProjectReport
@@ -74,18 +75,23 @@ object CompleteDrawingsPdfExporter {
             drawFloorPlanSheet(c, project, upperIdx, area, showSchedule = false)
         }
 
-        // A-03: All-Side Elevations (2x2 Grid)
-        addSheet("A-03", "ALL-SIDE ELEVATIONS (FRONT / REAR / LEFT / RIGHT)", "1:120") { c, area ->
+        // A-03: COLUMN MARKING (Dedicated Architectural + RCC Column Layout & Coordinate Schedule)
+        addSheet("A-03", "COLUMN MARKING (ARCH PLAN + RCC COLUMN SCHEDULE)", "1:100") { c, area ->
+            drawColumnMarkingSheet(c, project, area)
+        }
+
+        // A-04: All-Side Elevations (2x2 Grid)
+        addSheet("A-04", "ALL-SIDE ELEVATIONS (FRONT / REAR / LEFT / RIGHT)", "1:120") { c, area ->
             drawAllSideElevationsSheet(c, project, area)
         }
 
-        // A-04: Building Sections A-A & B-B
-        addSheet("A-04", "BUILDING SECTIONS A-A (LONG.) & B-B (CROSS)", "1:100") { c, area ->
+        // A-05: Working Building Sections — All 4 Sides (A-A, B-B, C-C, D-D)
+        addSheet("A-05", "WORKING SECTIONS — ALL 4 SIDES (A-A, B-B, C-C, D-D)", "1:120") { c, area ->
             drawSectionsSheet(c, project, area)
         }
 
-        // A-05: 3D Isometric Perspective Sketch
-        addSheet("A-05", "3D ISOMETRIC ARCHITECTURAL SKETCH", "NTS") { c, area ->
+        // A-06: 3D Isometric Perspective Sketch
+        addSheet("A-06", "3D ISOMETRIC ARCHITECTURAL SKETCH", "NTS") { c, area ->
             draw3DSketchSheet(c, project, area)
         }
 
@@ -300,17 +306,136 @@ object CompleteDrawingsPdfExporter {
         }
     }
 
+    private fun drawColumnMarkingSheet(c: Canvas, project: HouseProject, area: RectF) {
+        val colPlan = ColumnLayoutEngine.resolve(project)
+        val planArea = RectF(area.left, area.top, area.right - 224f, area.bottom)
+        val pad = 42f
+        val scale = min(
+            (planArea.width() - pad * 2f) / project.plotW.coerceAtLeast(1f),
+            (planArea.height() - pad * 2f) / project.plotL.coerceAtLeast(1f)
+        )
+        val dw = project.plotW * scale
+        val dh = project.plotL * scale
+        val ox = planArea.left + (planArea.width() - dw) / 2f
+        val oy = planArea.top + (planArea.height() - dh) / 2f
+
+        // Background Architectural Floor Plan (subtle lineweight so columns pop clearly)
+        val borderP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0F172A"); style = Paint.Style.STROKE; strokeWidth = 1.6f
+        }
+        c.drawRect(ox, oy, ox + dw, oy + dh, borderP)
+
+        val wallColor = Color.parseColor("#475569")
+        val wallFill = Color.parseColor("#E2E8F0")
+        val amber = Color.parseColor("#B45309")
+        val subP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#64748B"); textAlign = Paint.Align.CENTER
+        }
+        for (b in project.blocksForFloor(0)) {
+            if (b.type == "column") continue
+            ArchitecturalSymbols.drawRoomWallAndDetails(
+                canvas = c, b = b, ox = ox, oy = oy, scale = scale, dark = false, isSelected = false,
+                showFurniture = false, showDoorsWindows = project.showDoorsWindows,
+                wallColorArgb = wallColor, wallFillArgb = wallFill, accentArgb = amber
+            )
+            val lx = ox + (b.x + b.w / 2f) * scale
+            val ly = oy + (b.y + b.h / 2f) * scale
+            val fz = min(7.5f, max(4.8f, min(b.w, b.h) * scale * 0.14f))
+            subP.textSize = fz
+            c.drawText(b.label.uppercase().take(12), lx, ly, subP)
+        }
+
+        // Overlay RCC Columns, Grid Axes, Grid Bubbles & C1..Cn tags
+        ArchitecturalSymbols.drawColumnOverlay(
+            canvas = c,
+            plan = colPlan,
+            ox = ox,
+            oy = oy,
+            plotW = project.plotW,
+            plotL = project.plotL,
+            scale = scale,
+            dark = false,
+            showGrid = true,
+            showLabels = true
+        )
+
+        drawNorthArrow(c, planArea.right - 22f, planArea.top + 26f, 14f)
+
+        // Dimension labels
+        val dimP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0F172A"); textAlign = Paint.Align.CENTER; textSize = 8f
+            typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        }
+        c.drawText(
+            "COLUMN MARKING PLAN — ${colPlan.columns.size} RCC COLS (${colPlan.widthIn.toInt()}\"×${colPlan.depthIn.toInt()}\")",
+            ox + dw / 2f,
+            oy + dh + 22f,
+            dimP
+        )
+
+        // Right panel: Column Coordinate & Size Schedule Table
+        val sx = area.right - 212f
+        var sy = area.top + 14f
+        val hd = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#0F172A"); textSize = 9.0f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val th = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textSize = 6.8f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val cell = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1E293B"); textSize = 6.7f }
+
+        c.drawText("COLUMN MARKING SCHEDULE", sx, sy, hd); sy += 6f
+        c.drawRect(sx, sy, area.right - 4f, sy + 15f, Paint().apply { color = Color.parseColor("#B91C1C") })
+        c.drawText("COL", sx + 4f, sy + 10.5f, th)
+        c.drawText("GRID", sx + 34f, sy + 10.5f, th)
+        c.drawText("X (ft)", sx + 74f, sy + 10.5f, th)
+        c.drawText("Y (ft)", sx + 114f, sy + 10.5f, th)
+        c.drawText("SIZE (in)", sx + 156f, sy + 10.5f, th)
+        sy += 15f
+
+        val maxRows = min(colPlan.columns.size, 26)
+        for (idx in 0 until maxRows) {
+            val col = colPlan.columns[idx]
+            if (idx % 2 == 1) c.drawRect(sx, sy, area.right - 4f, sy + 13.5f, Paint().apply { color = Color.parseColor("#FEF2F2") })
+            val gxIdx = colPlan.gridX.indices.minByOrNull { kotlin.math.abs(colPlan.gridX[it].coordFt - col.x) } ?: 0
+            val gyIdx = colPlan.gridY.indices.minByOrNull { kotlin.math.abs(colPlan.gridY[it].coordFt - col.y) } ?: 0
+            val gRef = if (colPlan.gridX.isNotEmpty() && colPlan.gridY.isNotEmpty()) "${'A' + gxIdx}-${gyIdx + 1}" else "-"
+            c.drawText(col.label, sx + 4f, sy + 9.5f, Paint(cell).apply { typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); color = Color.parseColor("#B91C1C") })
+            c.drawText(gRef, sx + 34f, sy + 9.5f, cell)
+            c.drawText(String.format(Locale.US, "%.2f", col.x), sx + 74f, sy + 9.5f, cell)
+            c.drawText(String.format(Locale.US, "%.2f", col.y), sx + 114f, sy + 9.5f, cell)
+            c.drawText("${col.widthIn.toInt()}×${col.depthIn.toInt()}\"", sx + 156f, sy + 9.5f, cell)
+            sy += 13.5f
+        }
+        if (colPlan.columns.size > maxRows) {
+            c.drawText("... +${colPlan.columns.size - maxRows} more columns (see DXF)", sx + 4f, sy + 10f, cell)
+            sy += 13f
+        }
+        sy += 10f
+        c.drawText("• All columns snapped to wall junctions", sx, sy, cell); sy += 11f
+        c.drawText("• Outer Wall: ${project.outerWallInches}\" | Inner: ${project.innerWallInches}\"", sx, sy, cell); sy += 11f
+        c.drawText("• Datum (0,0): Top-Left Plot Corner", sx, sy, cell)
+    }
+
     private fun drawSectionsSheet(c: Canvas, project: HouseProject, area: RectF) {
-        val gap = 12f
+        val gap = 10f
+        val cellW = (area.width() - gap) / 2f
         val cellH = (area.height() - gap) / 2f
-        listOf(ElevationViewMode.SECTION_AA to 0, ElevationViewMode.SECTION_BB to 1).forEach { (mode, row) ->
-            val top = area.top + row * (cellH + gap)
+        val modes = listOf(
+            ElevationViewMode.SECTION_AA to Pair(0, 0),
+            ElevationViewMode.SECTION_BB to Pair(1, 0),
+            ElevationViewMode.SECTION_CC to Pair(0, 1),
+            ElevationViewMode.SECTION_DD to Pair(1, 1)
+        )
+        modes.forEach { (mode, pos) ->
+            val left = area.left + pos.first * (cellW + gap)
+            val top = area.top + pos.second * (cellH + gap)
             c.save()
-            c.translate(area.left, top)
-            c.clipRect(0f, 0f, area.width(), cellH)
-            SectionElevationRenderer.render(c, project, mode, area.width(), cellH, dusk = false, includeFooter = false)
+            c.translate(left, top)
+            c.clipRect(0f, 0f, cellW, cellH)
+            SectionElevationRenderer.render(c, project, mode, cellW, cellH, dusk = false, includeFooter = false)
             c.restore()
-            c.drawRect(area.left, top, area.right, top + cellH, Paint().apply {
+            c.drawRect(left, top, left + cellW, top + cellH, Paint().apply {
                 color = Color.parseColor("#0F172A"); style = Paint.Style.STROKE; strokeWidth = 1f
             })
         }
@@ -384,8 +509,7 @@ object CompleteDrawingsPdfExporter {
     }
 
     private fun drawCentreLineSheet(c: Canvas, project: HouseProject, report: ProjectReport, area: RectF) {
-        val colsX = max(2, ceil(project.plotW / 12f + 1f).toInt())
-        val colsY = max(2, ceil(project.plotL / 12f + 1f).toInt())
+        val colPlan = ColumnLayoutEngine.resolve(project)
         val planArea = RectF(area.left, area.top, area.right - 205f, area.bottom)
         val pad = 42f
         val scale = min((planArea.width() - pad * 2f) / project.plotW, (planArea.height() - pad * 2f) / project.plotL)
@@ -398,50 +522,57 @@ object CompleteDrawingsPdfExporter {
             color = Color.parseColor("#DC2626"); strokeWidth = 0.8f
             pathEffect = DashPathEffect(floatArrayOf(12f, 4f, 2f, 4f), 0f)
         }
-        val ftgP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0284C7"); style = Paint.Style.STROKE; strokeWidth = 0.9f }
+        val ftgP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0284C7"); style = Paint.Style.STROKE; strokeWidth = 1.0f }
+        val pccP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#94A3B8"); style = Paint.Style.STROKE; strokeWidth = 0.6f }
         val colP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0F172A"); style = Paint.Style.FILL }
-        val lbl = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0F172A"); textAlign = Paint.Align.CENTER; textSize = 7.5f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+        val lbl = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0F172A"); textAlign = Paint.Align.CENTER; textSize = 7.2f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
 
-        val bayX = project.plotW / (colsX - 1)
-        val bayY = project.plotL / (colsY - 1)
+        val gxList = colPlan.gridX.map { it.coordFt }.ifEmpty { listOf(0f, project.plotW) }
+        val gyList = colPlan.gridY.map { it.coordFt }.ifEmpty { listOf(0f, project.plotL) }
 
         // Vertical grid lines A, B, C...
-        for (i in 0 until colsX) {
-            val gx = ox + i * bayX * scale
+        gxList.forEachIndexed { i, xFt ->
+            val gx = ox + xFt * scale
             c.drawLine(gx, oy - 24f, gx, oy + dh + 18f, dash)
             c.drawCircle(gx, oy - 30f, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#DC2626"); style = Paint.Style.STROKE; strokeWidth = 1f })
             c.drawText("${'A' + i}", gx, oy - 27f, lbl)
-            if (i < colsX - 1) {
-                val nx = ox + (i + 1) * bayX * scale
-                c.drawText(String.format(Locale.US, "%.1f'", bayX), (gx + nx) / 2f, oy - 12f, Paint(lbl).apply { color = Color.parseColor("#0369A1") })
+            if (i < gxList.lastIndex) {
+                val nx = ox + gxList[i + 1] * scale
+                val span = gxList[i + 1] - xFt
+                c.drawText(String.format(Locale.US, "%.1f'", span), (gx + nx) / 2f, oy - 12f, Paint(lbl).apply { color = Color.parseColor("#0369A1") })
             }
         }
 
         // Horizontal grid lines 1, 2, 3...
-        for (j in 0 until colsY) {
-            val gy = oy + j * bayY * scale
+        gyList.forEachIndexed { j, yFt ->
+            val gy = oy + yFt * scale
             c.drawLine(ox - 24f, gy, ox + dw + 18f, gy, dash)
             c.drawCircle(ox - 30f, gy, 8f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#DC2626"); style = Paint.Style.STROKE; strokeWidth = 1f })
             c.drawText("${j + 1}", ox - 30f, gy + 2.8f, lbl)
-            if (j < colsY - 1) {
-                val ny = oy + (j + 1) * bayY * scale
-                c.drawText(String.format(Locale.US, "%.1f'", bayY), ox - 14f, (gy + ny) / 2f + 2f, Paint(lbl).apply { color = Color.parseColor("#0369A1") })
+            if (j < gyList.lastIndex) {
+                val ny = oy + gyList[j + 1] * scale
+                val span = gyList[j + 1] - yFt
+                c.drawText(String.format(Locale.US, "%.1f'", span), ox - 14f, (gy + ny) / 2f + 2f, Paint(lbl).apply { color = Color.parseColor("#0369A1") })
             }
         }
 
-        // Footings & Columns at every grid intersection
-        var cIdx = 1
-        val ftgHalf = min(bayX, bayY) * scale * 0.22f
-        val colHalf = max(3.5f, scale * 0.42f)
-        for (j in 0 until colsY) {
-            for (i in 0 until colsX) {
-                val gx = ox + i * bayX * scale
-                val gy = oy + j * bayY * scale
-                c.drawRect(gx - ftgHalf, gy - ftgHalf, gx + ftgHalf, gy + ftgHalf, ftgP)
-                c.drawRect(gx - colHalf, gy - colHalf, gx + colHalf, gy + colHalf, colP)
-                c.drawText("C$cIdx", gx + colHalf + 7f, gy - colHalf - 1f, Paint(lbl).apply { textSize = 5.8f; color = Color.parseColor("#DC2626") })
-                cIdx++
-            }
+        // Plot boundary light outline
+        c.drawRect(ox, oy, ox + dw, oy + dh, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#64748B"); style = Paint.Style.STROKE; strokeWidth = 0.8f
+        })
+
+        // Exact ColumnLayoutEngine columns & isolated footings
+        val ftgHalf = max(8f, scale * 2.0f)
+        val pccHalf = ftgHalf + 2.5f
+        colPlan.columns.forEach { col ->
+            val gx = ox + col.x * scale
+            val gy = oy + col.y * scale
+            val hw = max(2.8f, (col.widthIn / 12f) * scale * 0.5f)
+            val hd = max(2.8f, (col.depthIn / 12f) * scale * 0.5f)
+            c.drawRect(gx - pccHalf, gy - pccHalf, gx + pccHalf, gy + pccHalf, pccP)
+            c.drawRect(gx - ftgHalf, gy - ftgHalf, gx + ftgHalf, gy + ftgHalf, ftgP)
+            c.drawRect(gx - hw, gy - hd, gx + hw, gy + hd, colP)
+            c.drawText(col.label, gx + hw + 8f, gy - hd - 1f, Paint(lbl).apply { textSize = 5.8f; color = Color.parseColor("#DC2626") })
         }
 
         // Side summary notes
@@ -450,9 +581,10 @@ object CompleteDrawingsPdfExporter {
         val hd = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0F172A"); textSize = 9.5f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
         val tx = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#1E293B"); textSize = 7.6f }
         c.drawText("CENTRE LINE NOTES", sx, sy, hd); sy += 14f
-        c.drawText("• Total Columns: ${colsX * colsY} Nos (C1–C${colsX * colsY})", sx, sy, tx); sy += 13f
-        c.drawText("• Grid Bays X: ${colsX - 1} @ ${String.format(Locale.US, "%.2f'", bayX)} c/c", sx, sy, tx); sy += 13f
-        c.drawText("• Grid Bays Y: ${colsY - 1} @ ${String.format(Locale.US, "%.2f'", bayY)} c/c", sx, sy, tx); sy += 13f
+        c.drawText("• Total Columns: ${colPlan.columns.size} Nos", sx, sy, tx); sy += 13f
+        c.drawText("• Column Size: ${colPlan.widthIn.toInt()}\" × ${colPlan.depthIn.toInt()}\"", sx, sy, tx); sy += 13f
+        c.drawText("• Grid Axes X: ${gxList.size} (${if (gxList.isNotEmpty()) "A–${'A' + gxList.lastIndex}" else "-"})", sx, sy, tx); sy += 13f
+        c.drawText("• Grid Axes Y: ${gyList.size} (1–${gyList.size})", sx, sy, tx); sy += 13f
         c.drawText("• Concrete: ${report.structural.concreteGrade} | Steel: ${report.structural.steelGrade}", sx, sy, tx); sy += 13f
         c.drawText("• Assumed SBC: ${report.structural.assumedSbcKnM2} kN/m²", sx, sy, tx); sy += 18f
         c.drawText("IS 456:2000 MEMBER SIZES", sx, sy, hd); sy += 14f

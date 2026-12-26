@@ -25,8 +25,10 @@ enum class ElevationViewMode(val key: String, val label: String) {
     REAR("rear", "Rear"),
     LEFT("left", "Left"),
     RIGHT("right", "Right"),
-    SECTION_AA("sec_aa", "Section A-A"),
-    SECTION_BB("sec_bb", "Section B-B")
+    SECTION_AA("sec_aa", "Sec A-A"),
+    SECTION_BB("sec_bb", "Sec B-B"),
+    SECTION_CC("sec_cc", "Sec C-C"),
+    SECTION_DD("sec_dd", "Sec D-D")
 }
 
 enum class BlockSide(val key: String, val label: String) {
@@ -98,6 +100,16 @@ val COLOR_SWATCHES: List<Long> = listOf(
     0xFF6366F1, 0xFF64748B
 )
 
+data class CustomColumn(
+    val id: String = "col_" + UUID.randomUUID().toString().take(6),
+    val label: String = "C1",
+    val x: Float,
+    val y: Float,
+    val widthIn: Float = 9.0f,
+    val depthIn: Float = 12.0f,
+    val isCustom: Boolean = false
+)
+
 data class RoomBlock(
     val id: String = "b_" + UUID.randomUUID().toString().take(8),
     val type: String,
@@ -112,7 +124,11 @@ data class RoomBlock(
     val window: BlockSide = BlockSide.NONE,
     val locked: Boolean = false,
     val doorWidthFt: Float = 3.0f,
-    val windowWidthFt: Float = 4.0f
+    val windowWidthFt: Float = 4.0f,
+    val doorOffsetRatio: Float = 0.5f,
+    val doorHeightFt: Float = 7.0f,
+    val doorType: String = "single", // "single", "double", "sliding", "arch"
+    val doorSwingIn: Boolean = true
 ) {
     val color: Color get() = Color(colorHex)
     val areaSqFt: Float get() = w * h
@@ -138,8 +154,13 @@ data class HouseProject(
     val floorBlocks: List<List<RoomBlock>> = listOf(emptyList(), emptyList(), emptyList(), emptyList()),
     val outerWallInches: Float = 9.0f,
     val innerWallInches: Float = 4.5f,
+    val uniformInnerWalls: Boolean = true,
     val showFurniture: Boolean = true,
     val showDoorsWindows: Boolean = true,
+    val showColumns: Boolean = true,
+    val columnWidthIn: Float = 9.0f,
+    val columnDepthIn: Float = 12.0f,
+    val customColumns: List<CustomColumn> = emptyList(),
     val officeAddress: String = StudioOfficeInfo.FULL_ADDRESS,
     val officeMobile: String = StudioOfficeInfo.MOBILE
 ) {

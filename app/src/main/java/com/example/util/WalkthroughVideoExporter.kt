@@ -11,46 +11,51 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
-import android.view.Surface
-import com.example.model.BlockSide
 import com.example.model.HouseProject
 import com.example.model.RoomBlock
 import com.example.model.StudioOfficeInfo
-import com.example.ui.screens.ViewMode3D
-import com.example.ui.screens.render3DScene
+import com.example.util.FirstPersonWalkthroughRenderer.EyePose
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.ByteBuffer
 import java.util.Locale
 import kotlin.coroutines.coroutineContext
 import kotlin.math.PI
+import kotlin.math.atan2
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
- * Generates multi-minute downloadable H.264 MP4 architectural walkthrough videos directly
- * on-device using MediaCodec + MediaMuxer (no external libraries required).
+ * Generates multi-minute downloadable H.264 MP4 **First-Person Eye-Level (~5.4 ft)**
+ * architectural walkthrough videos directly on-device using universal **ByteBuffer YUV420**
+ * MediaCodec + MediaMuxer encoding (zero external dependencies, compatible across Android encoders).
  *
- * Includes complete building spacing coverage:
- *  - Intro title card with Aura design logo & Patna contact details
- *  - Full 360° Daylight 4-side exterior spacing orbit (Front -> Right -> Rear -> Left) with 3D plot dimension bars
- *  - Warm Dusk LED facade showcase
- *  - Floor-by-floor bird's-eye cutaway spacing overview
- *  - Smooth room-by-room guided interior walkthrough visiting every room on every floor
- *    with active room gold highlight, 2D mini key-plan map, and exact spacing/dimension HUD
- *  - Outro summary card with total plot/built-up area and room count
+ * Experience:
+ *  - Clean Aura design logo intro card
+ *  - Smooth human eye-level camera walking from outside the Gate -> Porch/Parking ->
+ *    Living -> Dining -> Kitchen -> Passage -> every Bedroom -> Bath -> up the Staircase
+ *    step-by-step -> every Upper Floor room -> Balcony
+ *  - NO dimensions, NO plot bars, NO floating HUD text pills, NO mini key-plan map
+ *  - Clean Aura design logo outro card
  */
 object WalkthroughVideoExporter {
 
     private const val MIME_TYPE = "video/avc"
-    private const val VIDEO_WIDTH = 960
-    private const val VIDEO_HEIGHT = 544 // Divisible by 16 for universal H.264 encoder compatibility
-    private const val BIT_RATE = 1_850_000
+    private const val VIDEO_WIDTH = 800 // Divisible by 16
+    private const val VIDEO_HEIGHT = 448 // Divisible by 16
+    private const val BIT_RATE = 1_800_000
     private const val I_FRAME_INTERVAL = 2
+    private const val PLINTH_Y = 2.5f
+    private const val FLOOR_H = 10.0f
+    private const val SLAB_T = 0.5f
+    private const val EYE_HEIGHT = 5.4f
 
     enum class WalkthroughDuration(val seconds: Int, val label: String, val fps: Int) {
         SEC_30(30, "30 sec", 15),
@@ -59,266 +64,308 @@ object WalkthroughVideoExporter {
         MIN_3(180, "3 min", 15)
     }
 
-    internal data class CameraState(
-        val viewMode: ViewMode3D,
-        val dusk: Boolean,
+    internal data class PathWaypoint(
+        val x: Float,
+        val y: Float,
+        val z: Float,
         val yaw: Float,
         val pitch: Float,
-        val zoom: Float,
-        val cutawayFloor: Float,
-        val targetX: Float,
-        val targetZ: Float,
-        val highlightBlockId: String?,
-        val showSpacingGuides: Boolean,
-        val activeFloorIndex: Int,
-        val chapterTag: String,
-        val title: String,
-        val roomDims: String,
-        val roomExtra: String
-    )
-
-    internal data class TourStop(
-        val startT: Float,
-        val endT: Float,
         val floorIndex: Int,
-        val block: RoomBlock?,
-        val stateStart: CameraState,
-        val stateEnd: CameraState
+        val label: String,
+        val weight: Float = 1f,
+        val panSweep: Float = 0f
     )
 
-    internal data class TourPlan(
-        val duration: WalkthroughDuration,
-        val stops: List<TourStop>,
-        val totalTourableRooms: Int
+    internal data class EyeLevelPath(
+        val waypoints: List<PathWaypoint>,
+        val totalWeight: Float,
+        val roomCount: Int
     )
 
-    private fun floorLabel(f: Int): String = when (f) {
+    private fun roomOrderRank(b: RoomBlock): Int = when (b.type) {
+        "gate" -> 0
+        "parking" -> 1
+        "living" -> 2
+        "dining" -> 3
+        "kitchen" -> 4
+        "passage" -> 5
+        "puja" -> 6
+        "office" -> 7
+        "bedroom" -> 8
+        "master" -> 9
+        "bath" -> 10
+        "balcony" -> 11
+        "stair" -> 12
+        else -> 13
+    }
+
+    private fun floorName(f: Int): String = when (f) {
         0 -> "Ground Floor"
         1 -> "First Floor"
         2 -> "Second Floor"
         else -> "Floor $f"
     }
 
+    private fun yawToward(fx: Float, fz: Float, tx: Float, tz: Float): Float {
+        // In FirstPersonWalkthroughRenderer, yaw=0 looks along -Z, yaw=+PI/2 looks along +X.
+        return atan2(tx - fx, fz - tz)
+    }
+
+    private fun shortestAngleDiff(from: Float, to: Float): Float {
+        var diff = (to - from) % (2f * PI.toFloat())
+        if (diff > PI.toFloat()) diff -= 2f * PI.toFloat()
+        if (diff < -PI.toFloat()) diff += 2f * PI.toFloat()
+        return diff
+    }
+
     /**
-     * Builds a smooth, continuous camera itinerary visiting all 4 exterior sides,
-     * dusk LED pass, each floor's full spacing cutaway, and EVERY room on EVERY floor.
+     * Builds a smooth human eye-level (~5.4 ft) walking route visiting every floor & room.
      */
-    internal fun buildTourTimeline(project: HouseProject, duration: WalkthroughDuration): TourPlan {
-        val stops = mutableListOf<TourStop>()
-        val plotW = project.plotW
-        val plotL = project.plotL
+    internal fun buildEyeLevelPath(project: HouseProject): EyeLevelPath {
+        val pts = mutableListOf<PathWaypoint>()
+        val plotW = project.plotW.coerceAtLeast(8f)
+        val plotL = project.plotL.coerceAtLeast(8f)
+        var visitedRooms = 0
 
-        val tourRooms = mutableListOf<Pair<Int, RoomBlock>>()
+        // Start outside front gate looking toward the house entrance
+        val gate = project.blocksForFloor(0).firstOrNull { it.type == "gate" }
+        val entryX = if (gate != null) gate.x + gate.w * 0.5f else plotW * 0.5f
+        val startY = PLINTH_Y + EYE_HEIGHT
+        pts.add(
+            PathWaypoint(
+                x = entryX,
+                y = startY + 0.4f,
+                z = plotL + 11.5f,
+                yaw = 0f,
+                pitch = 0.04f,
+                floorIndex = 0,
+                label = "Front Approach",
+                weight = 1.4f,
+                panSweep = 0.16f
+            )
+        )
+        pts.add(
+            PathWaypoint(
+                x = entryX,
+                y = startY,
+                z = plotL + 1.8f,
+                yaw = 0f,
+                pitch = 0.02f,
+                floorIndex = 0,
+                label = "Main Entrance",
+                weight = 1.0f
+            )
+        )
+
         for (f in 0 until project.floors) {
-            val blocks = project.blocksForFloor(f)
-                .filter { it.type != "column" && it.type != "gate" && it.w >= 2f && it.h >= 2f }
-                // Order front-to-back, left-to-right so walking path feels natural
-                .sortedWith(compareByDescending<RoomBlock> { it.y }.thenBy { it.x })
-            blocks.forEach { tourRooms.add(f to it) }
-        }
-        val totalRooms = tourRooms.size.coerceAtLeast(1)
+            val baseFloorY = PLINTH_Y + f * FLOOR_H + SLAB_T
+            val eyeY = baseFloorY + EYE_HEIGHT
+            val rooms = project.blocksForFloor(f)
+                .filter { it.type != "column" && it.type != "gate" && it.type != "ots" && it.w >= 2f && it.h >= 2f }
+                .sortedWith(compareBy<RoomBlock> { if (it.type == "stair") 99 else roomOrderRank(it) }.thenByDescending { it.y }.thenBy { it.x })
 
-        // Weighted timeline fractions across the active 3D video body (0.0 -> 1.0)
-        val extStart = 0.00f; val extEnd = 0.24f
-        val duskStart = 0.24f; val duskEnd = 0.34f
-        val overviewStart = 0.34f; val overviewEnd = 0.48f
-        val roomsStart = 0.48f; val roomsEnd = 1.00f
+            val walkRooms = rooms.filter { it.type != "stair" }
+            val stair = rooms.firstOrNull { it.type == "stair" }
 
-        // Chapter 1: 4-Side Exterior Spacing Orbit (Daylight, with Front/Rear/Side plot dimensions)
-        val extSides = listOf(
-            "FRONT FACADE • ${plotW.toInt()}' Width" to 0.0f,
-            "RIGHT SIDE ELEVATION • ${plotL.toInt()}' Length" to (PI.toFloat() * 0.5f),
-            "REAR ELEVATION • ${plotW.toInt()}' Width" to PI.toFloat(),
-            "LEFT SIDE ELEVATION • ${plotL.toInt()}' Length" to (PI.toFloat() * 1.5f)
-        )
-        val extSeg = (extEnd - extStart) / extSides.size
-        extSides.forEachIndexed { idx, (label, startYaw) ->
-            val sT = extStart + idx * extSeg
-            val eT = sT + extSeg
-            val endYaw = startYaw + PI.toFloat() * 0.5f
-            stops.add(
-                TourStop(
-                    startT = sT, endT = eT, floorIndex = 0, block = null,
-                    stateStart = CameraState(
-                        viewMode = ViewMode3D.RENDERED, dusk = false,
-                        yaw = startYaw, pitch = 0.34f, zoom = 0.94f,
-                        cutawayFloor = project.floors.toFloat(),
-                        targetX = 0f, targetZ = 0f, highlightBlockId = null,
-                        showSpacingGuides = true, activeFloorIndex = 0,
-                        chapterTag = "SITE & EXTERIOR SPACING",
-                        title = label,
-                        roomDims = String.format(Locale.US, "Plot %.0f'×%.0f' (%.0f sq.ft)", plotW, plotL, project.plotAreaSqFt),
-                        roomExtra = "${project.facing} Facing • G+${project.floors - 1} • Full 4-Side View"
-                    ),
-                    stateEnd = CameraState(
-                        viewMode = ViewMode3D.RENDERED, dusk = false,
-                        yaw = endYaw, pitch = 0.40f, zoom = 0.98f,
-                        cutawayFloor = project.floors.toFloat(),
-                        targetX = 0f, targetZ = 0f, highlightBlockId = null,
-                        showSpacingGuides = true, activeFloorIndex = 0,
-                        chapterTag = "SITE & EXTERIOR SPACING",
-                        title = label,
-                        roomDims = String.format(Locale.US, "Plot %.0f'×%.0f' (%.0f sq.ft)", plotW, plotL, project.plotAreaSqFt),
-                        roomExtra = "${project.facing} Facing • G+${project.floors - 1} • Full 4-Side View"
+            walkRooms.forEach { b ->
+                visitedRooms++
+                val cx = b.x + b.w * 0.5f
+                val cz = b.y + b.h * 0.5f
+                val prev = pts.last()
+                val approachYaw = yawToward(prev.x, prev.z, cx, cz)
+                val targetPitch = if (b.type == "bath" || b.type == "kitchen") -0.05f else 0.0f
+
+                // Move smoothly to doorway / center of room
+                pts.add(
+                    PathWaypoint(
+                        x = cx,
+                        y = eyeY,
+                        z = cz,
+                        yaw = approachYaw,
+                        pitch = targetPitch,
+                        floorIndex = f,
+                        label = "${floorName(f)} • ${b.label}",
+                        weight = 1.25f,
+                        panSweep = 0f
                     )
                 )
-            )
-        }
-
-        // Chapter 2: Warm Dusk LED Lighting Exterior Pass
-        stops.add(
-            TourStop(
-                startT = duskStart, endT = duskEnd, floorIndex = 0, block = null,
-                stateStart = CameraState(
-                    viewMode = ViewMode3D.RENDERED, dusk = true,
-                    yaw = -0.35f, pitch = 0.34f, zoom = 1.02f,
-                    cutawayFloor = project.floors.toFloat(),
-                    targetX = 0f, targetZ = 0f, highlightBlockId = null,
-                    showSpacingGuides = true, activeFloorIndex = 0,
-                    chapterTag = "EVENING LIGHTING VIEW",
-                    title = "Warm Dusk LED Facade & Elevation",
-                    roomDims = "${project.floors} Floors • Illuminated Windows & Chajja LEDs",
-                    roomExtra = "Exterior & Balcony Night Ambience"
-                ),
-                stateEnd = CameraState(
-                    viewMode = ViewMode3D.RENDERED, dusk = true,
-                    yaw = 1.35f, pitch = 0.48f, zoom = 1.06f,
-                    cutawayFloor = project.floors.toFloat(),
-                    targetX = 0f, targetZ = 0f, highlightBlockId = null,
-                    showSpacingGuides = true, activeFloorIndex = 0,
-                    chapterTag = "EVENING LIGHTING VIEW",
-                    title = "Warm Dusk LED Facade & Elevation",
-                    roomDims = "${project.floors} Floors • Illuminated Windows & Chajja LEDs",
-                    roomExtra = "Exterior & Balcony Night Ambience"
-                )
-            )
-        )
-
-        // Chapter 3: Floor-by-Floor Complete Spacing Cutaway Overview
-        val activeFloors = (0 until project.floors).toList()
-        val ovSeg = (overviewEnd - overviewStart) / activeFloors.size.coerceAtLeast(1)
-        activeFloors.forEachIndexed { idx, f ->
-            val sT = overviewStart + idx * ovSeg
-            val eT = sT + ovSeg
-            val floorRooms = project.blocksForFloor(f).filter { it.type != "column" && it.type != "gate" }
-            val builtArea = floorRooms.sumOf { it.areaSqFt.toDouble() }.toFloat()
-            stops.add(
-                TourStop(
-                    startT = sT, endT = eT, floorIndex = f, block = null,
-                    stateStart = CameraState(
-                        viewMode = ViewMode3D.CUTAWAY, dusk = false,
-                        yaw = 0.20f, pitch = 0.92f, zoom = 0.98f,
-                        cutawayFloor = (f + 1).toFloat(),
-                        targetX = 0f, targetZ = 0f, highlightBlockId = null,
-                        showSpacingGuides = true, activeFloorIndex = f,
-                        chapterTag = "COMPLETE FLOOR SPACING",
-                        title = "${floorLabel(f)} — Full Layout Overview",
-                        roomDims = String.format(Locale.US, "%d Spaces • %.0f sq.ft Planned Area", floorRooms.size, builtArea),
-                        roomExtra = "All rooms, passages, furniture & openings"
-                    ),
-                    stateEnd = CameraState(
-                        viewMode = ViewMode3D.CUTAWAY, dusk = false,
-                        yaw = 0.85f, pitch = 0.84f, zoom = 1.05f,
-                        cutawayFloor = (f + 1).toFloat(),
-                        targetX = 0f, targetZ = 0f, highlightBlockId = null,
-                        showSpacingGuides = true, activeFloorIndex = f,
-                        chapterTag = "COMPLETE FLOOR SPACING",
-                        title = "${floorLabel(f)} — Full Layout Overview",
-                        roomDims = String.format(Locale.US, "%d Spaces • %.0f sq.ft Planned Area", floorRooms.size, builtArea),
-                        roomExtra = "All rooms, passages, furniture & openings"
+                // Gentle human look-around inside the room so viewer sees furniture, fan, windows & lighting
+                val dwellYaw = if (b.type == "balcony") PI.toFloat() else approachYaw + 0.55f
+                pts.add(
+                    PathWaypoint(
+                        x = cx,
+                        y = eyeY,
+                        z = cz,
+                        yaw = dwellYaw,
+                        pitch = if (b.type == "living" || b.type == "master" || b.type == "bedroom") 0.08f else 0.0f,
+                        floorIndex = f,
+                        label = "${floorName(f)} • ${b.label}",
+                        weight = 1.55f,
+                        panSweep = 0.65f
                     )
                 )
-            )
-        }
+            }
 
-        // Chapter 4: Guided Room-by-Room Interior Walkthrough (EVERY room on EVERY floor!)
-        if (tourRooms.isNotEmpty()) {
-            val rSeg = (roomsEnd - roomsStart) / tourRooms.size
-            var prevX = 0f
-            var prevZ = 0f
-            var prevYaw = 0.45f
-            tourRooms.forEachIndexed { idx, (f, room) ->
-                val sT = roomsStart + idx * rSeg
-                val eT = sT + rSeg
-                val tx = room.x + room.w / 2f - plotW / 2f
-                val tz = room.y + room.h / 2f - plotL / 2f
-                val span = max(room.w, room.h).coerceAtLeast(5f)
-                val targetZoom = (max(plotW, plotL) / (span * 2.15f)).coerceIn(1.18f, 1.95f)
-                val startYaw = prevYaw
-                val endYaw = prevYaw + 0.55f
-                val wallIn = (room.wallThickness * 12f).toInt()
-                val dwParts = buildList {
-                    if (room.door != BlockSide.NONE) add("Door ${room.doorWidthFt}'")
-                    if (room.window != BlockSide.NONE) add("Win ${room.windowWidthFt}'")
-                    if (wallIn > 0) add("${wallIn}\" Wall")
-                }
-                val extra = dwParts.joinToString(" • ").ifBlank { "Open circulation space" }
-                val dims = String.format(
-                    Locale.US,
-                    "%.1f' × %.1f'  •  %.0f sq.ft  (Space %d of %d)",
-                    room.w, room.h, room.areaSqFt, idx + 1, totalRooms
-                )
-                stops.add(
-                    TourStop(
-                        startT = sT, endT = eT, floorIndex = f, block = room,
-                        stateStart = CameraState(
-                            viewMode = ViewMode3D.CUTAWAY, dusk = true,
-                            yaw = startYaw, pitch = 0.72f, zoom = (targetZoom - 0.12f).coerceAtLeast(1.08f),
-                            cutawayFloor = (f + 1).toFloat(),
-                            targetX = prevX, targetZ = prevZ, highlightBlockId = room.id,
-                            showSpacingGuides = true, activeFloorIndex = f,
-                            chapterTag = "${floorLabel(f).uppercase(Locale.US)} • ROOM TOUR",
-                            title = room.label,
-                            roomDims = dims,
-                            roomExtra = extra
-                        ),
-                        stateEnd = CameraState(
-                            viewMode = ViewMode3D.CUTAWAY, dusk = true,
-                            yaw = endYaw, pitch = 0.80f, zoom = targetZoom,
-                            cutawayFloor = (f + 1).toFloat(),
-                            targetX = tx, targetZ = tz, highlightBlockId = room.id,
-                            showSpacingGuides = true, activeFloorIndex = f,
-                            chapterTag = "${floorLabel(f).uppercase(Locale.US)} • ROOM TOUR",
-                            title = room.label,
-                            roomDims = dims,
-                            roomExtra = extra
-                        )
+            // Climb staircase step-by-step if there is another floor above
+            if (f < project.floors - 1) {
+                val st = stair ?: project.blocksForFloor(0).firstOrNull { it.type == "stair" }
+                val sx = if (st != null) st.x + st.w * 0.5f else plotW * 0.8f
+                val szBot = if (st != null) st.y + st.h - 1.2f else plotL * 0.7f
+                val szTop = if (st != null) st.y + 1.2f else plotL * 0.25f
+                val nextFloorEyeY = PLINTH_Y + (f + 1) * FLOOR_H + SLAB_T + EYE_HEIGHT
+                val climbYaw = yawToward(sx, szBot, sx, szTop)
+
+                pts.add(
+                    PathWaypoint(
+                        x = sx, y = eyeY, z = szBot, yaw = climbYaw, pitch = 0.14f,
+                        floorIndex = f, label = "Staircase to ${floorName(f + 1)}", weight = 0.9f
                     )
                 )
-                prevX = tx
-                prevZ = tz
-                prevYaw = endYaw
+                // Mid-flight stair step
+                pts.add(
+                    PathWaypoint(
+                        x = sx, y = (eyeY + nextFloorEyeY) * 0.5f, z = (szBot + szTop) * 0.5f, yaw = climbYaw, pitch = 0.12f,
+                        floorIndex = f + 1, label = "Climbing Stairs", weight = 0.9f
+                    )
+                )
+                pts.add(
+                    PathWaypoint(
+                        x = sx, y = nextFloorEyeY, z = szTop, yaw = climbYaw, pitch = 0.0f,
+                        floorIndex = f + 1, label = "${floorName(f + 1)} Landing", weight = 0.8f
+                    )
+                )
             }
         }
 
-        return TourPlan(duration, stops, tourRooms.size)
+        // End on a clean exterior pull-back glance if only one waypoint exists
+        if (pts.size < 2) {
+            pts.add(
+                PathWaypoint(
+                    x = plotW * 0.5f, y = startY, z = plotL * 0.5f, yaw = 0f, pitch = 0f,
+                    floorIndex = 0, label = "Interior View", weight = 1f
+                )
+            )
+        }
+
+        val totalW = pts.drop(1).sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
+        return EyeLevelPath(pts, totalW, visitedRooms.coerceAtLeast(1))
     }
 
-    internal fun sampleTimeline(plan: TourPlan, t: Float, floors: Int): CameraState {
-        val u = t.coerceIn(0f, 1f)
-        val stop = plan.stops.firstOrNull { u >= it.startT && u <= it.endT } ?: plan.stops.lastOrNull()
-            ?: return CameraState(
-                ViewMode3D.RENDERED, false, 0.5f, 0.45f, 1f, floors.toFloat(),
-                0f, 0f, null, true, 0, "OVERVIEW", "Building Exterior", "", ""
-            )
-        val localRaw = ((u - stop.startT) / (stop.endT - stop.startT).coerceAtLeast(0.0001f)).coerceIn(0f, 1f)
-        // Smoothstep easing for glide-in / steady inspection feel
-        val s = if (stop.block != null) {
-            // Arrive in first 35% of room dwell, then slowly orbit over the room for remaining 65%
-            val arrive = (localRaw / 0.35f).coerceIn(0f, 1f)
-            arrive * arrive * (3f - 2f * arrive)
-        } else {
-            localRaw
+    /**
+     * Samples a smooth, continuous human eye-level camera pose along the route for `t in 0..1`.
+     */
+    internal fun sampleEyeLevelPose(path: EyeLevelPath, t: Float): EyePose {
+        val pts = path.waypoints
+        if (pts.size < 2) {
+            val p = pts.first()
+            return EyePose(p.x, p.y, p.z, p.yaw, p.pitch, p.floorIndex, p.label)
         }
-        val a = stop.stateStart
-        val b = stop.stateEnd
-        return a.copy(
-            yaw = a.yaw + (b.yaw - a.yaw) * localRaw,
-            pitch = a.pitch + (b.pitch - a.pitch) * s,
-            zoom = a.zoom + (b.zoom - a.zoom) * s,
-            targetX = a.targetX + (b.targetX - a.targetX) * s,
-            targetZ = a.targetZ + (b.targetZ - a.targetZ) * s
+        val targetW = t.coerceIn(0f, 1f) * path.totalWeight
+        var acc = 0f
+        for (i in 0 until pts.size - 1) {
+            val a = pts[i]
+            val b = pts[i + 1]
+            val segW = b.weight.coerceAtLeast(0.01f)
+            if (targetW <= acc + segW || i == pts.size - 2) {
+                val u = ((targetW - acc) / segW).coerceIn(0f, 1f)
+                // Smoothstep easing for natural walking acceleration/deceleration
+                val s = u * u * (3f - 2f * u)
+                val distSq = (b.x - a.x) * (b.x - a.x) + (b.z - a.z) * (b.z - a.z)
+                // Gentle walking head-bob only when actually moving across a floor
+                val bob = if (distSq > 1.5f) sin(u * PI.toFloat() * 4f) * 0.08f else 0f
+                val dYaw = shortestAngleDiff(a.yaw, b.yaw)
+                val sweep = if (b.panSweep > 0f) sin(u * PI.toFloat()) * b.panSweep * 0.35f else 0f
+                return EyePose(
+                    x = a.x + (b.x - a.x) * s,
+                    y = a.y + (b.y - a.y) * s + bob,
+                    z = a.z + (b.z - a.z) * s,
+                    yaw = a.yaw + dYaw * s + sweep,
+                    pitch = a.pitch + (b.pitch - a.pitch) * s,
+                    floorIndex = if (u < 0.5f) a.floorIndex else b.floorIndex,
+                    roomLabel = if (u < 0.35f) a.label else b.label
+                )
+            }
+            acc += segW
+        }
+        val last = pts.last()
+        return EyePose(last.x, last.y, last.z, last.yaw, last.pitch, last.floorIndex, last.label)
+    }
+
+    private data class EncoderSelection(val codecName: String?, val colorFormat: Int)
+
+    private fun selectAvcEncoder(): EncoderSelection {
+        val preferred = listOf(
+            MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible,
+            MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar,
+            MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar
         )
+        runCatching {
+            val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
+            // Prefer non-deprecated hardware or software AVC encoders supporting ByteBuffer YUV420
+            for (info in list.codecInfos) {
+                if (!info.isEncoder) continue
+                if (info.supportedTypes.none { it.equals(MIME_TYPE, ignoreCase = true) }) continue
+                val caps = runCatching { info.getCapabilitiesForType(MIME_TYPE) }.getOrNull() ?: continue
+                for (fmt in preferred) {
+                    if (caps.colorFormats.contains(fmt)) {
+                        return EncoderSelection(info.name, fmt)
+                    }
+                }
+            }
+        }
+        return EncoderSelection(null, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
+    }
+
+    /**
+     * Converts ARGB pixels into YUV420 (NV12 Semi-Planar or I420 Planar) directly into [dst].
+     */
+    private fun encodeArgbToYuv420(
+        argb: IntArray,
+        dst: ByteBuffer,
+        width: Int,
+        height: Int,
+        stride: Int,
+        sliceHeight: Int,
+        semiPlanar: Boolean
+    ) {
+        dst.clear()
+        val buf = ByteArray(max(dst.capacity(), stride * sliceHeight * 3 / 2))
+        val ySize = stride * sliceHeight
+        val chromaRowStride = if (semiPlanar) stride else stride / 2
+        val uOffset = ySize
+        val vOffset = if (semiPlanar) ySize + 1 else ySize + (stride / 2) * (sliceHeight / 2)
+
+        for (y in 0 until height) {
+            val srcRow = y * width
+            val yRow = y * stride
+            val uvRow = (y shr 1) * chromaRowStride
+            for (x in 0 until width) {
+                val c = argb[srcRow + x]
+                val r = (c shr 16) and 0xFF
+                val g = (c shr 8) and 0xFF
+                val b = c and 0xFF
+
+                val yy = (((66 * r + 129 * g + 25 * b + 128) shr 8) + 16).coerceIn(0, 255)
+                buf[yRow + x] = yy.toByte()
+
+                if ((y and 1) == 0 && (x and 1) == 0) {
+                    val u = (((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128).coerceIn(0, 255)
+                    val v = (((112 * r - 94 * g - 18 * b + 128) shr 8) + 128).coerceIn(0, 255)
+                    if (semiPlanar) {
+                        val idx = uvRow + x
+                        if (uOffset + idx < buf.size) buf[uOffset + idx] = u.toByte()
+                        if (vOffset + idx < buf.size) buf[vOffset + idx] = v.toByte()
+                    } else {
+                        val idx = uvRow + (x shr 1)
+                        if (uOffset + idx < buf.size) buf[uOffset + idx] = u.toByte()
+                        if (vOffset + idx < buf.size) buf[vOffset + idx] = v.toByte()
+                    }
+                }
+            }
+        }
+        val bytesToPut = min(dst.capacity(), buf.size)
+        dst.put(buf, 0, bytesToPut)
+        dst.flip()
     }
 
     suspend fun exportToUri(
@@ -329,50 +376,65 @@ object WalkthroughVideoExporter {
         duration: WalkthroughDuration = WalkthroughDuration.MIN_2,
         onProgress: (Float, String) -> Unit
     ): Result<String> = withContext(Dispatchers.Default) {
-        val tempFile = File(context.cacheDir, "aura_walkthrough_${duration.seconds}s_${System.currentTimeMillis()}.mp4")
-        val plan = buildTourTimeline(project, duration)
+        val tempFile = File(context.cacheDir, "aura_eye_walkthrough_${duration.seconds}s_${System.currentTimeMillis()}.mp4")
+        val path = buildEyeLevelPath(project)
         val fps = duration.fps
         val totalFrames = duration.seconds * fps
-        val introFrames = (min(6, max(3, (duration.seconds * 0.055f).toInt()))) * fps
-        val outroFrames = (min(6, max(3, (duration.seconds * 0.055f).toInt()))) * fps
-        val bodyFrames = (totalFrames - introFrames - outroFrames).coerceAtLeast(fps * 10)
+        val introFrames = min(5, max(2, (duration.seconds * 0.05f).toInt())) * fps
+        val outroFrames = min(5, max(2, (duration.seconds * 0.05f).toInt())) * fps
+        val bodyFrames = (totalFrames - introFrames - outroFrames).coerceAtLeast(fps * 8)
+
+        val frameBitmap = Bitmap.createBitmap(VIDEO_WIDTH, VIDEO_HEIGHT, Bitmap.Config.ARGB_8888)
+        val frameCanvas = Canvas(frameBitmap)
+        val argbPixels = IntArray(VIDEO_WIDTH * VIDEO_HEIGHT)
 
         var encoder: MediaCodec? = null
         var muxer: MediaMuxer? = null
-        var inputSurface: Surface? = null
         var muxerStarted = false
 
         try {
+            val selection = selectAvcEncoder()
             val format = MediaFormat.createVideoFormat(MIME_TYPE, VIDEO_WIDTH, VIDEO_HEIGHT).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, selection.colorFormat)
                 setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE)
                 setInteger(MediaFormat.KEY_FRAME_RATE, fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL)
             }
 
-            encoder = MediaCodec.createEncoderByType(MIME_TYPE).apply {
-                configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                inputSurface = createInputSurface()
-                start()
+            encoder = if (selection.codecName != null) {
+                MediaCodec.createByCodecName(selection.codecName)
+            } else {
+                MediaCodec.createEncoderByType(MIME_TYPE)
             }
+            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            encoder.start()
+
+            val inFmt = runCatching { encoder.inputFormat }.getOrNull()
+            val actualColorFmt = inFmt?.takeIf { it.containsKey(MediaFormat.KEY_COLOR_FORMAT) }
+                ?.getInteger(MediaFormat.KEY_COLOR_FORMAT) ?: selection.colorFormat
+            val stride = inFmt?.takeIf { it.containsKey(MediaFormat.KEY_STRIDE) }
+                ?.getInteger(MediaFormat.KEY_STRIDE)?.coerceAtLeast(VIDEO_WIDTH) ?: VIDEO_WIDTH
+            val sliceHeight = inFmt?.takeIf { it.containsKey(MediaFormat.KEY_SLICE_HEIGHT) }
+                ?.getInteger(MediaFormat.KEY_SLICE_HEIGHT)?.coerceAtLeast(VIDEO_HEIGHT) ?: VIDEO_HEIGHT
+            val semiPlanar = actualColorFmt != MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar
 
             muxer = MediaMuxer(tempFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             val bufferInfo = MediaCodec.BufferInfo()
             var trackIndex = -1
             var lastPtsUs = -1L
+            var sawOutputEos = false
 
-            fun drainEncoder(endOfStream: Boolean) {
+            fun drainOutput(waitForEos: Boolean) {
                 val enc = encoder ?: return
                 val mux = muxer ?: return
-                if (endOfStream) enc.signalEndOfInputStream()
-                var retries = 0
-                while (true) {
-                    val outIdx = enc.dequeueOutputBuffer(bufferInfo, 10_000L)
+                var idleRetries = 0
+                while (!sawOutputEos) {
+                    val outIdx = enc.dequeueOutputBuffer(bufferInfo, if (waitForEos) 15_000L else 5_000L)
                     when {
                         outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                            if (!endOfStream) break
-                            retries++
-                            if (retries > 160) break
+                            if (!waitForEos) break
+                            idleRetries++
+                            if (idleRetries > 120) break
                         }
                         outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                             if (!muxerStarted) {
@@ -382,6 +444,7 @@ object WalkthroughVideoExporter {
                             }
                         }
                         outIdx >= 0 -> {
+                            idleRetries = 0
                             val outBuf = enc.getOutputBuffer(outIdx)
                             if (outBuf != null) {
                                 if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
@@ -397,49 +460,103 @@ object WalkthroughVideoExporter {
                                     mux.writeSampleData(trackIndex, outBuf, bufferInfo)
                                 }
                             }
+                            val isEos = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                             enc.releaseOutputBuffer(outIdx, false)
-                            if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
+                            if (isEos) {
+                                sawOutputEos = true
+                                break
+                            }
                         }
                     }
                 }
             }
 
-            val surface = inputSurface ?: error("Could not create video encoder surface")
             for (frameIdx in 0 until totalFrames) {
                 coroutineContext.ensureActive()
-                val elapsedSec = frameIdx / fps
-                val statusLabel: String
-
-                val canvas = surface.lockCanvas(null)
-                try {
-                    statusLabel = drawVideoFrame(
-                        canvas = canvas,
-                        project = project,
-                        plan = plan,
-                        logo = logo,
-                        frameIdx = frameIdx,
-                        introFrames = introFrames,
-                        bodyFrames = bodyFrames,
-                        totalFrames = totalFrames,
-                        fps = fps
-                    )
-                } finally {
-                    surface.unlockCanvasAndPost(canvas)
+                val ptsUs = frameIdx.toLong() * 1_000_000L / fps
+                val statusLabel: String = when {
+                    frameIdx < introFrames -> {
+                        val fade = (frameIdx.toFloat() / (fps * 0.7f)).coerceIn(0f, 1f)
+                        drawCleanTitleCard(frameCanvas, VIDEO_WIDTH.toFloat(), VIDEO_HEIGHT.toFloat(), project, logo, isOutro = false, fadeAlpha = fade)
+                        "Intro"
+                    }
+                    frameIdx >= introFrames + bodyFrames -> {
+                        val outIdx = frameIdx - (introFrames + bodyFrames)
+                        val fade = (outIdx.toFloat() / (fps * 0.5f)).coerceIn(0f, 1f)
+                        drawCleanTitleCard(frameCanvas, VIDEO_WIDTH.toFloat(), VIDEO_HEIGHT.toFloat(), project, logo, isOutro = true, fadeAlpha = fade)
+                        "Closing"
+                    }
+                    else -> {
+                        val bodyT = ((frameIdx - introFrames).toFloat() / (bodyFrames - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+                        val pose = sampleEyeLevelPose(path, bodyT)
+                        val fanRad = ((frameIdx * 0.42f) % (2f * PI.toFloat()))
+                        // Pure eye-level walkthrough: NO dimensions, NO floating labels, NO key-plan!
+                        FirstPersonWalkthroughRenderer.renderFrame(
+                            canvas = frameCanvas,
+                            width = VIDEO_WIDTH.toFloat(),
+                            height = VIDEO_HEIGHT.toFloat(),
+                            project = project,
+                            pose = pose,
+                            fanAngleRad = fanRad,
+                            warmLighting = true
+                        )
+                        pose.roomLabel
+                    }
                 }
 
-                drainEncoder(endOfStream = false)
-                if (frameIdx % 3 == 0 || frameIdx == totalFrames - 1) {
-                    val timeTxt = "${formatClock(elapsedSec)} / ${formatClock(duration.seconds)}"
-                    onProgress((frameIdx + 1).toFloat() / totalFrames, "$timeTxt • $statusLabel")
+                frameBitmap.getPixels(argbPixels, 0, VIDEO_WIDTH, 0, 0, VIDEO_WIDTH, VIDEO_HEIGHT)
+
+                // Feed ByteBuffer into encoder with reliable retry loop
+                var inputQueued = false
+                var attempts = 0
+                while (!inputQueued && attempts < 200) {
+                    val inIdx = encoder.dequeueInputBuffer(10_000L)
+                    if (inIdx >= 0) {
+                        val inBuf = encoder.getInputBuffer(inIdx)
+                        if (inBuf != null) {
+                            encodeArgbToYuv420(argbPixels, inBuf, VIDEO_WIDTH, VIDEO_HEIGHT, stride, sliceHeight, semiPlanar)
+                            encoder.queueInputBuffer(inIdx, 0, inBuf.limit(), ptsUs, 0)
+                            inputQueued = true
+                        }
+                    } else {
+                        drainOutput(waitForEos = false)
+                        attempts++
+                    }
+                }
+                drainOutput(waitForEos = false)
+
+                if (frameIdx % 4 == 0 || frameIdx == totalFrames - 1) {
+                    val clock = "${formatClock(frameIdx / fps)} / ${formatClock(duration.seconds)}"
+                    onProgress((frameIdx + 1).toFloat() / totalFrames, "$clock • $statusLabel")
                 }
             }
 
-            drainEncoder(endOfStream = true)
+            // Signal End-of-Stream properly on ByteBuffer input
+            var eosSent = false
+            var eosTries = 0
+            while (!eosSent && eosTries < 100) {
+                val inIdx = encoder.dequeueInputBuffer(10_000L)
+                if (inIdx >= 0) {
+                    val endPts = totalFrames.toLong() * 1_000_000L / fps
+                    encoder.queueInputBuffer(inIdx, 0, 0, endPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    eosSent = true
+                } else {
+                    drainOutput(waitForEos = false)
+                    eosTries++
+                }
+            }
+            drainOutput(waitForEos = true)
 
-            if (muxerStarted) muxer.stop()
+            if (!muxerStarted) {
+                error("Encoder produced no output stream on this device.")
+            }
+            muxer.stop()
             muxer.release(); muxer = null
             encoder.stop(); encoder.release(); encoder = null
-            inputSurface?.release(); inputSurface = null
+
+            if (!tempFile.exists() || tempFile.length() < 10_000L) {
+                error("Exported video file was empty or too small (${tempFile.length()} bytes).")
+            }
 
             withContext(Dispatchers.IO) {
                 context.contentResolver.openOutputStream(outputUri)?.use { out ->
@@ -451,215 +568,28 @@ object WalkthroughVideoExporter {
             Result.success(
                 String.format(
                     Locale.US,
-                    "Saved %s full spacing walkthrough MP4 (%.1f MB, %d rooms)",
-                    duration.label, sizeMb, plan.totalTourableRooms
+                    "Saved %s eye-level walkthrough MP4 (%.1f MB, %d rooms)",
+                    duration.label, sizeMb, path.roomCount
                 )
             )
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
+            runCatching { frameBitmap.recycle() }
             runCatching { if (muxerStarted) muxer?.stop() }
             runCatching { muxer?.release() }
             runCatching { encoder?.stop() }
             runCatching { encoder?.release() }
-            runCatching { inputSurface?.release() }
             runCatching { tempFile.delete() }
         }
     }
 
-    private fun drawVideoFrame(
-        canvas: Canvas,
-        project: HouseProject,
-        plan: TourPlan,
-        logo: Bitmap?,
-        frameIdx: Int,
-        introFrames: Int,
-        bodyFrames: Int,
-        totalFrames: Int,
-        fps: Int
-    ): String {
-        val w = canvas.width.toFloat()
-        val h = canvas.height.toFloat()
-        return when {
-            frameIdx < introFrames -> {
-                val fade = (frameIdx.toFloat() / (fps * 0.8f)).coerceIn(0f, 1f)
-                drawTitleCard(canvas, w, h, project, logo, plan.totalTourableRooms, isOutro = false, fadeAlpha = fade)
-                "Intro Card"
-            }
-            frameIdx >= introFrames + bodyFrames -> {
-                val outIdx = frameIdx - (introFrames + bodyFrames)
-                val fade = (outIdx.toFloat() / (fps * 0.6f)).coerceIn(0f, 1f)
-                drawTitleCard(canvas, w, h, project, logo, plan.totalTourableRooms, isOutro = true, fadeAlpha = fade)
-                "Closing Summary"
-            }
-            else -> {
-                val bodyT = ((frameIdx - introFrames).toFloat() / (bodyFrames - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
-                val cam = sampleTimeline(plan, bodyT, project.floors)
-                val fanAngle = ((frameIdx * 0.45f) % (2f * PI.toFloat()))
-                render3DScene(
-                    canvas = canvas,
-                    width = w,
-                    height = h,
-                    project = project,
-                    viewMode = cam.viewMode,
-                    dusk = cam.dusk,
-                    yaw = cam.yaw,
-                    pitch = cam.pitch,
-                    zoom = cam.zoom,
-                    buildScaleY = 1f,
-                    cutawayFloor = cam.cutawayFloor,
-                    fanAngleRad = fanAngle,
-                    includeFooter = true,
-                    logo = logo,
-                    targetX = cam.targetX,
-                    targetZ = cam.targetZ,
-                    highlightBlockId = cam.highlightBlockId,
-                    showSpacingGuides = cam.showSpacingGuides
-                )
-                drawRoomHudCard(canvas, cam)
-                drawMiniKeyPlan(canvas, w, project, cam.activeFloorIndex, cam.highlightBlockId)
-                drawProgressBarStrip(canvas, w, h - max(52f, h * 0.072f), bodyT)
-                cam.title
-            }
-        }
-    }
-
-    private fun drawRoomHudCard(canvas: Canvas, cam: CameraState) {
-        val padX = 20f
-        val padY = 18f
-        val tagP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#F59E0B")
-            textSize = 11.5f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            letterSpacing = 0.08f
-        }
-        val titleP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 21f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val dimP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FDE68A")
-            textSize = 14.5f
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        val extraP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#CBD5E1")
-            textSize = 12.5f
-        }
-
-        val maxW = maxOf(
-            tagP.measureText(cam.chapterTag),
-            titleP.measureText(cam.title),
-            dimP.measureText(cam.roomDims),
-            extraP.measureText(cam.roomExtra)
-        )
-        val rect = RectF(padX, padY, min(650f, padX + maxW + 36f), padY + 90f)
-        canvas.drawRoundRect(
-            rect, 12f, 12f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(215, 11, 17, 32) }
-        )
-        canvas.drawRoundRect(
-            rect, 12f, 12f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 1.6f
-                color = Color.argb(190, 245, 158, 11)
-            }
-        )
-        canvas.drawText(cam.chapterTag, rect.left + 16f, rect.top + 19f, tagP)
-        canvas.drawText(cam.title, rect.left + 16f, rect.top + 43f, titleP)
-        canvas.drawText(cam.roomDims, rect.left + 16f, rect.top + 63f, dimP)
-        canvas.drawText(cam.roomExtra, rect.left + 16f, rect.top + 80f, extraP)
-    }
-
-    /**
-     * Top-right 2D mini key-plan map showing complete floor spacing and highlighting the active room.
-     */
-    private fun drawMiniKeyPlan(
-        canvas: Canvas,
-        width: Float,
-        project: HouseProject,
-        floorIndex: Int,
-        highlightBlockId: String?
-    ) {
-        val boxW = 148f
-        val boxH = 152f
-        val left = width - boxW - 20f
-        val top = 18f
-        val card = RectF(left, top, left + boxW, top + boxH)
-
-        canvas.drawRoundRect(
-            card, 12f, 12f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(218, 11, 17, 32) }
-        )
-        canvas.drawRoundRect(
-            card, 12f, 12f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 1.5f
-                color = Color.argb(180, 56, 189, 248)
-            }
-        )
-
-        val headP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#38BDF8")
-            textSize = 10.5f
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        }
-        canvas.drawText("KEY PLAN • ${floorLabel(floorIndex).uppercase(Locale.US)}", card.centerX(), top + 16f, headP)
-
-        val pad = 12f
-        val availW = boxW - pad * 2f
-        val availH = boxH - 36f
-        val scale = min(availW / project.plotW.coerceAtLeast(1f), availH / project.plotL.coerceAtLeast(1f))
-        val drawW = project.plotW * scale
-        val drawH = project.plotL * scale
-        val ox = left + (boxW - drawW) / 2f
-        val oy = top + 24f + (availH - drawH) / 2f
-
-        val plotRect = RectF(ox, oy, ox + drawW, oy + drawH)
-        canvas.drawRect(plotRect, Paint().apply { color = Color.argb(255, 30, 41, 59) })
-
-        val rFill = Paint(Paint.ANTI_ALIAS_FLAG)
-        val rStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
-        for (b in project.blocksForFloor(floorIndex)) {
-            if (b.type == "column" || b.type == "gate") continue
-            val r = RectF(ox + b.x * scale, oy + b.y * scale, ox + (b.x + b.w) * scale, oy + (b.y + b.h) * scale)
-            val active = highlightBlockId != null && b.id == highlightBlockId
-            val baseCol = b.colorHex.toInt()
-            rFill.color = if (active) Color.parseColor("#F59E0B")
-            else Color.argb(120, Color.red(baseCol), Color.green(baseCol), Color.blue(baseCol))
-            rStroke.color = if (active) Color.parseColor("#FEF08A") else Color.argb(165, 226, 232, 240)
-            rStroke.strokeWidth = if (active) 2.2f else 0.9f
-            canvas.drawRect(r, rFill)
-            canvas.drawRect(r, rStroke)
-        }
-        canvas.drawRect(
-            plotRect,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = 1.4f
-                color = Color.parseColor("#94A3B8")
-            }
-        )
-    }
-
-    private fun drawProgressBarStrip(canvas: Canvas, width: Float, bottomY: Float, t: Float) {
-        val track = RectF(0f, bottomY - 4f, width, bottomY)
-        canvas.drawRect(track, Paint().apply { color = Color.argb(140, 15, 23, 42) })
-        val fill = RectF(0f, bottomY - 4f, width * t.coerceIn(0f, 1f), bottomY)
-        canvas.drawRect(fill, Paint().apply { color = Color.parseColor("#F59E0B") })
-    }
-
-    private fun drawTitleCard(
+    private fun drawCleanTitleCard(
         canvas: Canvas,
         width: Float,
         height: Float,
         project: HouseProject,
         logo: Bitmap?,
-        totalRooms: Int,
         isOutro: Boolean,
         fadeAlpha: Float
     ) {
@@ -679,78 +609,50 @@ object WalkthroughVideoExporter {
 
         val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 3f
+            strokeWidth = 2.6f
             color = Color.argb((210 * fadeAlpha).toInt().coerceIn(0, 255), 245, 158, 11)
         }
-        canvas.drawRoundRect(RectF(26f, 26f, width - 26f, height - 26f), 20f, 20f, framePaint)
+        canvas.drawRoundRect(RectF(22f, 22f, width - 22f, height - 22f), 16f, 16f, framePaint)
 
-        val cx = width / 2f
-        val logoSize = 122f
-        val logoTop = height * 0.12f
+        val cx = width * 0.5f
+        val logoSize = 98f
+        val logoTop = height * 0.14f
         val badgeRect = RectF(cx - logoSize / 2f, logoTop, cx + logoSize / 2f, logoTop + logoSize)
-        canvas.drawRoundRect(
-            badgeRect, 20f, 20f,
-            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F6F5F1") }
-        )
-        if (logo != null) {
-            val dest = RectF(badgeRect.left + 8f, badgeRect.top + 8f, badgeRect.right - 8f, badgeRect.bottom - 8f)
+        canvas.drawRoundRect(badgeRect, 16f, 16f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#F6F5F1") })
+        if (logo != null && !logo.isRecycled) {
+            val dest = RectF(badgeRect.left + 6f, badgeRect.top + 6f, badgeRect.right - 6f, badgeRect.bottom - 6f)
             canvas.drawBitmap(logo, null, dest, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
         }
 
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE
-            textSize = 42f
-            textAlign = Paint.Align.CENTER
+            color = Color.WHITE; textSize = 36f; textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val tagPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#F59E0B")
-            textSize = 17f
-            textAlign = Paint.Align.CENTER
+            color = Color.parseColor("#F59E0B"); textSize = 14.5f; textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
-        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#E2E8F0")
-            textSize = 19f
-            textAlign = Paint.Align.CENTER
-        }
-        val statPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#FDE68A")
-            textSize = 16.5f
-            textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#E2E8F0"); textSize = 16.5f; textAlign = Paint.Align.CENTER
         }
         val addrPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#CBD5E1")
-            textSize = 16.5f
-            textAlign = Paint.Align.CENTER
+            color = Color.parseColor("#CBD5E1"); textSize = 13.5f; textAlign = Paint.Align.CENTER
         }
         val mobPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#38BDF8")
-            textSize = 22f
-            textAlign = Paint.Align.CENTER
+            color = Color.parseColor("#38BDF8"); textSize = 18.5f; textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
 
-        canvas.drawText(StudioOfficeInfo.NAME, cx, logoTop + logoSize + 48f, titlePaint)
-        canvas.drawText(StudioOfficeInfo.TAGLINE, cx, logoTop + logoSize + 76f, tagPaint)
-
-        val subtitle = if (isOutro) {
-            "Complete Building Spacing Walkthrough • 2D • 3D • Structural • CAD"
-        } else {
-            "Complete Building Spacing & Room-by-Room 3D Walkthrough"
-        }
-        canvas.drawText(subtitle, cx, logoTop + logoSize + 120f, bodyPaint)
-
-        val stats = String.format(
-            Locale.US,
-            "Plot: %.0f'×%.0f' (%.0f sq.ft / %.1f Gaj)  •  %s Facing  •  G+%d  •  %d Spaces",
-            project.plotW, project.plotL, project.plotAreaSqFt, project.plotAreaGaj,
-            project.facing, project.floors - 1, totalRooms
+        canvas.drawText(StudioOfficeInfo.NAME, cx, logoTop + logoSize + 40f, titlePaint)
+        canvas.drawText(StudioOfficeInfo.TAGLINE, cx, logoTop + logoSize + 62f, tagPaint)
+        canvas.drawText(
+            if (isOutro) "Thank You For Watching • Interior Walkthrough" else "First-Person Eye-Level Interior Walkthrough",
+            cx,
+            logoTop + logoSize + 98f,
+            subPaint
         )
-        canvas.drawText(stats, cx, logoTop + logoSize + 154f, statPaint)
-        canvas.drawText(project.officeAddress, cx, height - 88f, addrPaint)
-        canvas.drawText("Mob: ${project.officeMobile}", cx, height - 54f, mobPaint)
+        canvas.drawText(project.officeAddress, cx, height - 70f, addrPaint)
+        canvas.drawText("Mob: ${project.officeMobile}", cx, height - 42f, mobPaint)
     }
 
     private fun formatClock(totalSeconds: Int): String {

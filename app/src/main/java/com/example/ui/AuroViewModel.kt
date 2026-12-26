@@ -9,6 +9,8 @@ import com.example.data.db.AuroDatabase
 import com.example.model.AppTab
 import com.example.model.BlockSide
 import com.example.model.BlockTypeSpec
+import com.example.model.ColumnLayoutEngine
+import com.example.model.CustomColumn
 import com.example.model.ElevationViewMode
 import com.example.model.GenerationOptions
 import com.example.model.HouseProject
@@ -159,11 +161,50 @@ class AuroViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun setDefaultWalls(outerInches: Float, innerInches: Float) {
+    fun toggleShowColumns() {
         updateProject { p ->
+            val next = !p.showColumns
+            emitMessage(if (next) "RCC Column Marking shown" else "RCC Column Marking hidden")
+            p.copy(showColumns = next)
+        }
+    }
+
+    fun setUniformInnerWalls(enabled: Boolean) {
+        updateProject(recordUndo = enabled) { p ->
+            val updatedFloors = if (enabled) {
+                val innerFt = p.innerWallInches / 12f
+                p.floorBlocks.map { floor ->
+                    floor.map { b ->
+                        if (isOpenWallBlock(b) || b.type == "shop" || b.type == "stair") b
+                        else b.copy(wallThickness = innerFt)
+                    }
+                }
+            } else p.floorBlocks
+            p.copy(uniformInnerWalls = enabled, floorBlocks = updatedFloors)
+        }
+        emitMessage(if (enabled) "All internal walls locked uniform" else "Per-room custom walls enabled")
+    }
+
+    private fun isOpenWallBlock(b: RoomBlock): Boolean =
+        b.type == "parking" || b.type == "gate" || b.type == "passage" || b.type == "ots" || b.type == "column"
+
+    fun setDefaultWalls(outerInches: Float, innerInches: Float) {
+        val oIn = outerInches.coerceIn(2f, 24f)
+        val iIn = innerInches.coerceIn(2f, 18f)
+        updateProject { p ->
+            val innerFt = iIn / 12f
+            val updatedFloors = if (p.uniformInnerWalls) {
+                p.floorBlocks.map { floor ->
+                    floor.map { b ->
+                        if (isOpenWallBlock(b) || b.type == "shop" || b.type == "stair") b
+                        else b.copy(wallThickness = innerFt)
+                    }
+                }
+            } else p.floorBlocks
             p.copy(
-                outerWallInches = outerInches.coerceIn(2f, 24f),
-                innerWallInches = innerInches.coerceIn(2f, 18f)
+                outerWallInches = oIn,
+                innerWallInches = iIn,
+                floorBlocks = updatedFloors
             )
         }
     }
@@ -174,20 +215,88 @@ class AuroViewModel(application: Application) : AndroidViewModel(application) {
             val innerFt = p.innerWallInches / 12f
             val updatedFloors = p.floorBlocks.map { floor ->
                 floor.map { b ->
-                    if (b.type == "parking" || b.type == "gate" || b.type == "passage" || b.type == "ots" || b.type == "column") {
-                        b
-                    } else {
-                        val touchesBoundary = b.x <= 0.6f || b.y <= 0.6f ||
-                            b.x + b.w >= p.plotW - 0.6f || b.y + b.h >= p.plotL - 0.6f
-                        val wt = if (touchesBoundary || b.type == "shop") outerFt else innerFt
-                        b.copy(wallThickness = wt)
-                    }
+                    if (isOpenWallBlock(b)) b
+                    else if (b.type == "shop" || b.type == "stair") b.copy(wallThickness = outerFt)
+                    else b.copy(wallThickness = innerFt)
                 }
             }
-            p.copy(floorBlocks = updatedFloors)
+            p.copy(floorBlocks = updatedFloors, uniformInnerWalls = true)
         }
         val proj = _uiState.value.project
-        emitMessage("Applied ${proj.outerWallInches}\" outer / ${proj.innerWallInches}\" inner walls to all rooms")
+        emitMessage("Uniform walls applied: ${proj.outerWallInches}\" outer / ${proj.innerWallInches}\" internal")
+    }
+
+    fun setColumnSize(widthIn: Float, depthIn: Float) {
+        val wIn = widthIn.coerceIn(6f, 36f)
+        val dIn = depthIn.coerceIn(6f, 36f)
+        updateProject { p ->
+            val updatedCols = p.customColumns.map { it.copy(widthIn = wIn, depthIn = dIn) }
+            p.copy(columnWidthIn = wIn, columnDepthIn = dIn, customColumns = updatedCols)
+        }
+        emitMessage("Column size set to ${wIn.toInt()}\" × ${dIn.toInt()}\"")
+    }
+
+    fun autoPlaceColumns() {
+        updateProject { p ->
+            val auto = ColumnLayoutEngine.generateAutoColumns(p.copy(customColumns = emptyList()))
+            p.copy(customColumns = auto, showColumns = true)
+        }
+        val count = ColumnLayoutEngine.resolve(_uiState.value.project).columns.size
+        emitMessage("Auto-placed $count RCC columns on wall intersections")
+    }
+
+    fun resetColumnsToAuto() {
+        updateProject { p -> p.copy(customColumns = emptyList(), showColumns = true) }
+        emitMessage("Columns synced to automatic wall-intersection layout")
+    }
+
+    fun addCustomColumn(xFt: Float? = null, yFt: Float? = null) {
+        updateProject { p ->
+            val existing = ColumnLayoutEngine.resolve(p).columns
+            val nextIdx = existing.size + 1
+            val cx = snapValue((xFt ?: (p.plotW / 2f)).coerceIn(0f, p.plotW), p.snap)
+            val cy = snapValue((yFt ?: (p.plotL / 2f)).coerceIn(0f, p.plotL), p.snap)
+            val added = CustomColumn(
+                id = "col_${UUID.randomUUID().toString().take(6)}",
+                label = "C$nextIdx",
+                x = cx,
+                y = cy,
+                widthIn = p.columnWidthIn,
+                depthIn = p.columnDepthIn,
+                isCustom = true
+            )
+            p.copy(customColumns = existing + added, showColumns = true)
+        }
+        emitMessage("Added custom RCC column")
+    }
+
+    fun updateCustomColumn(id: String, xFt: Float, yFt: Float, widthIn: Float? = null, depthIn: Float? = null) {
+        updateProject { p ->
+            val base = ColumnLayoutEngine.resolve(p).columns
+            val updated = base.map { c ->
+                if (c.id == id) {
+                    c.copy(
+                        x = xFt.coerceIn(0f, p.plotW),
+                        y = yFt.coerceIn(0f, p.plotL),
+                        widthIn = (widthIn ?: c.widthIn).coerceIn(6f, 36f),
+                        depthIn = (depthIn ?: c.depthIn).coerceIn(6f, 36f),
+                        isCustom = true
+                    )
+                } else c
+            }
+            p.copy(customColumns = updated)
+        }
+    }
+
+    fun deleteCustomColumn(id: String) {
+        updateProject { p ->
+            val base = ColumnLayoutEngine.resolve(p).columns
+            val remaining = base.filterNot { it.id == id }.mapIndexed { idx, col ->
+                col.copy(label = "C${idx + 1}")
+            }
+            p.copy(customColumns = remaining)
+        }
+        emitMessage("Removed RCC column")
     }
 
     fun updateOfficeInfo(address: String, mobile: String) {
@@ -470,13 +579,15 @@ class AuroViewModel(application: Application) : AndroidViewModel(application) {
     fun applyPreset(preset: PlotPreset) {
         updateProject(recordUndo = true) { p ->
             val ground = PlanGenerator.generateDefaultPlan(
-                preset.width, preset.length, GenerationOptions(beds = preset.beds)
+                preset.width, preset.length, GenerationOptions(beds = preset.beds),
+                outerWallIn = p.outerWallInches, innerWallIn = p.innerWallInches
             )
             val first = PlanGenerator.copyForUpperFloor(ground)
             p.copy(
                 plotW = preset.width,
                 plotL = preset.length,
                 activeFloor = 0,
+                customColumns = emptyList(),
                 floorBlocks = listOf(ground, first, emptyList(), emptyList())
             )
         }
@@ -519,12 +630,16 @@ class AuroViewModel(application: Application) : AndroidViewModel(application) {
         val opts = PlanGenerator.parseRequirementsOptions(requirementText, stairPosition, beds)
 
         updateProject(recordUndo = true) { p ->
-            val ground = PlanGenerator.generateDefaultPlan(w, l, opts)
+            val ground = PlanGenerator.generateDefaultPlan(
+                w, l, opts,
+                outerWallIn = p.outerWallInches, innerWallIn = p.innerWallInches
+            )
             val first = PlanGenerator.copyForUpperFloor(ground)
             p.copy(
                 plotW = w,
                 plotL = l,
                 activeFloor = 0,
+                customColumns = emptyList(),
                 floorBlocks = listOf(ground, first, emptyList(), emptyList())
             )
         }

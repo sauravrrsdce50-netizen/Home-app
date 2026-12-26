@@ -10,6 +10,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import com.example.model.ColumnLayoutEngine
 import com.example.model.ElevationViewMode
 import com.example.model.HouseProject
 import com.example.model.RoomBlock
@@ -77,7 +78,11 @@ object SectionElevationRenderer {
     ) {
         val footerH = if (includeFooter) max(34f, height * 0.08f) else 0f
         val drawH = height - footerH
-        if (mode == ElevationViewMode.SECTION_AA || mode == ElevationViewMode.SECTION_BB) {
+        if (mode == ElevationViewMode.SECTION_AA ||
+            mode == ElevationViewMode.SECTION_BB ||
+            mode == ElevationViewMode.SECTION_CC ||
+            mode == ElevationViewMode.SECTION_DD
+        ) {
             renderSection(canvas, project, mode, width, drawH, dusk)
         } else {
             renderSideElevation(canvas, project, mode, width, drawH, dusk)
@@ -348,9 +353,16 @@ object SectionElevationRenderer {
         h: Float,
         dusk: Boolean
     ) {
-        val isAA = mode == ElevationViewMode.SECTION_AA // Longitudinal along plotL
-        val spanFt = max(4f, if (isAA) project.plotL else project.plotW)
-        val cutCoord = if (isAA) project.plotW / 2f else project.plotL / 2f
+        val isLong = mode == ElevationViewMode.SECTION_AA || mode == ElevationViewMode.SECTION_CC
+        val mirrored = mode == ElevationViewMode.SECTION_CC || mode == ElevationViewMode.SECTION_DD
+        val spanFt = max(4f, if (isLong) project.plotL else project.plotW)
+        val cutCoord = if (isLong) project.plotW / 2f else project.plotL / 2f
+        val colPlan = ColumnLayoutEngine.resolve(project)
+        val rawAxes = (if (isLong) colPlan.gridY else colPlan.gridX).map { it.coordFt }
+        val axesFt = if (rawAxes.isNotEmpty()) rawAxes else {
+            val n = max(2, ceil(spanFt / 12f).toInt())
+            (0..n).map { (spanFt / n) * it }
+        }
 
         val bgColor = if (dusk) Color.parseColor("#0A162B") else Color.parseColor("#FFFFFF")
         val inkColor = if (dusk) Color.parseColor("#E2E8F0") else Color.parseColor("#0F172A")
@@ -400,16 +412,16 @@ object SectionElevationRenderer {
         val outlineP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = inkColor; style = Paint.Style.STROKE; strokeWidth = 1.8f }
         val hatchP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = wallHatchCol; strokeWidth = 1.4f }
 
-        // Columns + Isolated Footings + PCC bed aligned on structural grid
-        val numBays = max(2, ceil(spanFt / 12f).toInt())
-        val colW = max(7f, scaleX * 0.85f)
+        // Columns + Isolated Footings + PCC bed aligned on ColumnLayoutEngine grid axes
+        val colW = max(7f, (colPlan.widthIn / 12f) * scaleX)
         val ftgW = max(22f, scaleX * 4.2f)
         val ftgH = fdnH * 0.34f
         val pccH = max(4f, fdnH * 0.10f)
         val ftgBotY = groundY + fdnH
 
-        for (i in 0..numBays) {
-            val cx = bx + (maxW / numBays) * i
+        axesFt.forEachIndexed { i, posFt ->
+            val mappedFt = if (mirrored) spanFt - posFt else posFt
+            val cx = bx + mappedFt * scaleX
             // PCC 1:4:8 bed
             canvas.drawRect(cx - ftgW * 0.56f, ftgBotY, cx + ftgW * 0.56f, ftgBotY + pccH, Paint().apply {
                 color = if (dusk) Color.parseColor("#334155") else Color.parseColor("#94A3B8")
@@ -435,7 +447,7 @@ object SectionElevationRenderer {
             // Grid bubble above roof
             val bY = colTopY - h * 0.095f
             canvas.drawCircle(cx, bY, max(9f, w * 0.013f), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = accentCol; style = Paint.Style.STROKE; strokeWidth = 1.6f })
-            val gLabel = if (isAA) "${i + 1}" else "${('A' + i)}"
+            val gLabel = if (isLong) "${i + 1}" else "${('A' + i)}"
             val gText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = accentCol; textAlign = Paint.Align.CENTER; textSize = max(9f, w * 0.012f); typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
@@ -475,14 +487,15 @@ object SectionElevationRenderer {
             val blocks = project.blocksForFloor(f)
             val intersected = blocks.filter { b ->
                 b.type != "gate" && b.type != "column" &&
-                    if (isAA) (cutCoord in (b.x - 0.5f)..(b.x + b.w + 0.5f))
+                    if (isLong) (cutCoord in (b.x - 0.5f)..(b.x + b.w + 0.5f))
                     else (cutCoord in (b.y - 0.5f)..(b.y + b.h + 0.5f))
             }
             val displayBlocks = if (intersected.isNotEmpty()) intersected else blocks.filter { it.type != "gate" && it.type != "column" }
 
             for (b in displayBlocks) {
-                val startFt = if (isAA) b.y else b.x
-                val lenFt = if (isAA) b.h else b.w
+                val startRaw = if (isLong) b.y else b.x
+                val lenFt = if (isLong) b.h else b.w
+                val startFt = if (mirrored) spanFt - (startRaw + lenFt) else startRaw
                 val rx0 = bx + startFt * scaleX
                 val rx1 = rx0 + lenFt * scaleX
                 val wtPx = max(4f, (if (b.wallThickness > 0.05f) b.wallThickness else project.outerWallInches / 12f) * scaleX)
@@ -515,11 +528,12 @@ object SectionElevationRenderer {
                     // Cut brick walls on both sides with exact custom wall thickness
                     drawHatchedCutWall(rx0, yCeil + slabT, rx0 + wtPx, yFloor)
                     drawHatchedCutWall(rx1 - wtPx, yCeil + slabT, rx1, yFloor)
-                    // Doorway / window elevation cue inside room
+                    // Doorway / window elevation cue inside room matching doorOffsetRatio
                     if (project.showDoorsWindows && rx1 - rx0 > wtPx * 4f) {
                         val doorH = fH * 0.68f
                         val dw = min((rx1 - rx0) * 0.25f, scaleX * b.doorWidthFt)
-                        val dx = (rx0 + rx1 - dw) / 2f
+                        val off = b.doorOffsetRatio.coerceIn(0.12f, 0.88f)
+                        val dx = rx0 + ((rx1 - rx0 - dw) * off).coerceIn(wtPx, max(wtPx, rx1 - rx0 - dw - wtPx))
                         canvas.drawRect(dx, yFloor - doorH, dx + dw, yFloor, Paint().apply {
                             color = if (dusk) Color.argb(60, 245, 158, 11) else Color.argb(40, 180, 83, 9)
                         })
@@ -541,11 +555,12 @@ object SectionElevationRenderer {
                 }
             }
 
-            // Cut RCC Floor Slab + projecting Floor Beams (FB)
+            // Cut RCC Floor Slab + projecting Floor Beams (FB) at exact column axes
             canvas.drawRect(bx - 12f, yCeil, bx + maxW + 12f, yCeil + slabT, rccPaint)
             canvas.drawRect(bx - 12f, yCeil, bx + maxW + 12f, yCeil + slabT, outlineP)
-            for (i in 0..numBays) {
-                val cx = bx + (maxW / numBays) * i
+            axesFt.forEach { posFt ->
+                val mappedFt = if (mirrored) spanFt - posFt else posFt
+                val cx = bx + mappedFt * scaleX
                 canvas.drawRect(cx - colW / 2f, yCeil + slabT, cx + colW / 2f, yCeil + beamH, rccPaint)
                 canvas.drawRect(cx - colW / 2f, yCeil + slabT, cx + colW / 2f, yCeil + beamH, outlineP)
             }
@@ -585,7 +600,13 @@ object SectionElevationRenderer {
         canvas.drawText("PARAPET", bx + maxW + 18f, roofY - paraH + 4f, dimP)
 
         // Header Banner
-        val secName = if (isAA) "SECTION A-A (LONGITUDINAL CUT)" else "SECTION B-B (CROSS CUT)"
+        val secName = when (mode) {
+            ElevationViewMode.SECTION_AA -> "SECTION A-A (LONG. FRONT→BACK)"
+            ElevationViewMode.SECTION_BB -> "SECTION B-B (CROSS LEFT→RIGHT)"
+            ElevationViewMode.SECTION_CC -> "SECTION C-C (LONG. REAR→FRONT)"
+            ElevationViewMode.SECTION_DD -> "SECTION D-D (CROSS RIGHT→LEFT)"
+            else -> mode.label.uppercase()
+        }
         canvas.drawText(
             "AURA DESIGN — $secName • ${formatDimension(spanFt, project.unit)} • WALL ${project.outerWallInches}\"/ ${project.innerWallInches}\"",
             w / 2f,

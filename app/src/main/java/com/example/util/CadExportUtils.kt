@@ -304,7 +304,10 @@ object CadExportUtils {
             doorW: Float,
             hasWindow: Boolean,
             winW: Float,
-            wallMtl: String
+            wallMtl: String,
+            doorOffsetRatio: Float = 0.5f,
+            doorH: Float = 7.0f,
+            doorType: String = "single"
         ) {
             val len = spanEnd - spanStart
             if (len < 0.05f) return
@@ -317,22 +320,52 @@ object CadExportUtils {
             val midF = (fixedStart + fixedEnd) / 2f
             if (hasDoor && len > 2.2f) {
                 val openW = doorW.coerceIn(1.8f, len - 0.5f)
-                val o0 = spanStart + (len - openW) / 2f
+                val off = doorOffsetRatio.coerceIn(0.12f, 0.88f)
+                val o0 = (spanStart + (len - openW) * off).coerceIn(spanStart + 0.12f, spanEnd - openW - 0.12f)
                 val o1 = o0 + openW
-                val doorTop = min(yTop - 0.3f, yBot + 7.0f)
+                val doorTop = min(yTop - 0.3f, yBot + doorH.coerceIn(5.5f, 9.0f))
                 boxOnAxis(spanStart, o0, yBot, yTop)
                 boxOnAxis(o1, spanEnd, yBot, yTop)
                 boxOnAxis(o0, o1, doorTop, yTop)
-                // Hinged timber door frame + leaf + brass handle
+                // Timber door frame + customized leaf (single / double / sliding / arch)
                 boxOnAxis(o0, o0 + 0.14f, yBot, doorTop, "mat_wood_dark")
                 boxOnAxis(o1 - 0.14f, o1, yBot, doorTop, "mat_wood_dark")
                 boxOnAxis(o0, o1, doorTop - 0.14f, doorTop, "mat_wood_dark")
-                if (alongX) {
-                    addBox(o0 + 0.14f, yBot + 0.04f, midF - 0.09f, o1 - 0.14f, doorTop - 0.14f, midF + 0.09f, "mat_wood_door")
-                    addBox(o1 - 0.42f, yBot + 3.2f, midF - 0.18f, o1 - 0.28f, yBot + 3.55f, midF + 0.18f, "mat_brass")
-                } else {
-                    addBox(midF - 0.09f, yBot + 0.04f, o0 + 0.14f, midF + 0.09f, doorTop - 0.14f, o1 - 0.14f, "mat_wood_door")
-                    addBox(midF - 0.18f, yBot + 3.2f, o1 - 0.42f, midF + 0.18f, yBot + 3.55f, o1 - 0.28f, "mat_brass")
+                when (doorType.lowercase(Locale.US)) {
+                    "arch" -> Unit // Open framed cased opening
+                    "sliding" -> {
+                        val halfW = (o1 - o0 - 0.28f) * 0.55f
+                        if (alongX) {
+                            addBox(o0 + 0.14f, yBot + 0.04f, midF - 0.12f, o0 + 0.14f + halfW, doorTop - 0.14f, midF - 0.02f, "mat_glass")
+                            addBox(o1 - 0.14f - halfW, yBot + 0.04f, midF + 0.02f, o1 - 0.14f, doorTop - 0.14f, midF + 0.12f, "mat_glass")
+                        } else {
+                            addBox(midF - 0.12f, yBot + 0.04f, o0 + 0.14f, midF - 0.02f, doorTop - 0.14f, o0 + 0.14f + halfW, "mat_glass")
+                            addBox(midF + 0.02f, yBot + 0.04f, o1 - 0.14f - halfW, midF + 0.12f, doorTop - 0.14f, o1 - 0.14f, "mat_glass")
+                        }
+                    }
+                    "double" -> {
+                        val midO = (o0 + o1) / 2f
+                        if (alongX) {
+                            addBox(o0 + 0.14f, yBot + 0.04f, midF - 0.09f, midO - 0.02f, doorTop - 0.14f, midF + 0.09f, "mat_wood_door")
+                            addBox(midO + 0.02f, yBot + 0.04f, midF - 0.09f, o1 - 0.14f, doorTop - 0.14f, midF + 0.09f, "mat_wood_door")
+                            addBox(midO - 0.18f, yBot + 3.2f, midF - 0.18f, midO - 0.06f, yBot + 3.55f, midF + 0.18f, "mat_brass")
+                            addBox(midO + 0.06f, yBot + 3.2f, midF - 0.18f, midO + 0.18f, yBot + 3.55f, midF + 0.18f, "mat_brass")
+                        } else {
+                            addBox(midF - 0.09f, yBot + 0.04f, o0 + 0.14f, midF + 0.09f, doorTop - 0.14f, midO - 0.02f, "mat_wood_door")
+                            addBox(midF - 0.09f, yBot + 0.04f, midO + 0.02f, midF + 0.09f, doorTop - 0.14f, o1 - 0.14f, "mat_wood_door")
+                            addBox(midF - 0.18f, yBot + 3.2f, midO - 0.18f, midF + 0.18f, yBot + 3.55f, midO - 0.06f, "mat_brass")
+                            addBox(midF - 0.18f, yBot + 3.2f, midO + 0.06f, midF + 0.18f, yBot + 3.55f, midO + 0.18f, "mat_brass")
+                        }
+                    }
+                    else -> {
+                        if (alongX) {
+                            addBox(o0 + 0.14f, yBot + 0.04f, midF - 0.09f, o1 - 0.14f, doorTop - 0.14f, midF + 0.09f, "mat_wood_door")
+                            addBox(o1 - 0.42f, yBot + 3.2f, midF - 0.18f, o1 - 0.28f, yBot + 3.55f, midF + 0.18f, "mat_brass")
+                        } else {
+                            addBox(midF - 0.09f, yBot + 0.04f, o0 + 0.14f, midF + 0.09f, doorTop - 0.14f, o1 - 0.14f, "mat_wood_door")
+                            addBox(midF - 0.18f, yBot + 3.2f, o1 - 0.42f, midF + 0.18f, yBot + 3.55f, o1 - 0.28f, "mat_brass")
+                        }
+                    }
                 }
             } else if (hasWindow && len > 2.2f) {
                 val openW = winW.coerceIn(1.5f, len - 0.6f)
@@ -580,28 +613,32 @@ object CadExportUtils {
                             spanStart = b.x, spanEnd = b.x + b.w, yBot = yBot, yTop = wallTop,
                             hasDoor = dOn && b.door == BlockSide.TOP, doorW = b.doorWidthFt,
                             hasWindow = dOn && b.window == BlockSide.TOP, winW = b.windowWidthFt,
-                            wallMtl = wallMtl
+                            wallMtl = wallMtl,
+                            doorOffsetRatio = b.doorOffsetRatio, doorH = b.doorHeightFt, doorType = b.doorType
                         )
                         addWallSegment(
                             alongX = true, fixedStart = b.y + b.h - wt, fixedEnd = b.y + b.h,
                             spanStart = b.x, spanEnd = b.x + b.w, yBot = yBot, yTop = wallTop,
                             hasDoor = dOn && b.door == BlockSide.BOTTOM, doorW = b.doorWidthFt,
                             hasWindow = dOn && b.window == BlockSide.BOTTOM, winW = b.windowWidthFt,
-                            wallMtl = wallMtl
+                            wallMtl = wallMtl,
+                            doorOffsetRatio = b.doorOffsetRatio, doorH = b.doorHeightFt, doorType = b.doorType
                         )
                         addWallSegment(
                             alongX = false, fixedStart = b.x, fixedEnd = b.x + wt,
                             spanStart = b.y + wt, spanEnd = b.y + b.h - wt, yBot = yBot, yTop = wallTop,
                             hasDoor = dOn && b.door == BlockSide.LEFT, doorW = b.doorWidthFt,
                             hasWindow = dOn && b.window == BlockSide.LEFT, winW = b.windowWidthFt,
-                            wallMtl = wallMtl
+                            wallMtl = wallMtl,
+                            doorOffsetRatio = b.doorOffsetRatio, doorH = b.doorHeightFt, doorType = b.doorType
                         )
                         addWallSegment(
                             alongX = false, fixedStart = b.x + b.w - wt, fixedEnd = b.x + b.w,
                             spanStart = b.y + wt, spanEnd = b.y + b.h - wt, yBot = yBot, yTop = wallTop,
                             hasDoor = dOn && b.door == BlockSide.RIGHT, doorW = b.doorWidthFt,
                             hasWindow = dOn && b.window == BlockSide.RIGHT, winW = b.windowWidthFt,
-                            wallMtl = wallMtl
+                            wallMtl = wallMtl,
+                            doorOffsetRatio = b.doorOffsetRatio, doorH = b.doorHeightFt, doorType = b.doorType
                         )
                         if (project.showFurniture) {
                             sb.appendLine("o ${objName}_Furniture")
