@@ -19,6 +19,7 @@ import com.example.model.PlanGenerator
 import com.example.model.PlotPreset
 import com.example.model.RoomBlock
 import com.example.model.StairPosition
+import com.example.model.StructuralInputs
 import com.example.model.snapValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -65,7 +66,8 @@ data class AuroUiState(
     val aiPlanState: AiPlanUiState = AiPlanUiState.Idle,
     val aiAuditState: AiTextUiState = AiTextUiState.Idle,
     val chatMessages: List<AiChatMessage> = emptyList(),
-    val chatState: AiTextUiState = AiTextUiState.Idle
+    val chatState: AiTextUiState = AiTextUiState.Idle,
+    val structuralInputs: StructuralInputs = StructuralInputs()
 ) {
     val selectedBlock: RoomBlock?
         get() = selectedBlockId?.let { id -> project.currentBlocks.firstOrNull { it.id == id } }
@@ -510,6 +512,15 @@ class AuroViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setCostRate(rate: Int) {
         updateProject { it.copy(ratePerSqft = rate.coerceIn(1100, 3200)) }
+    }
+
+    fun updateStructuralInputs(transform: (StructuralInputs) -> StructuralInputs) {
+        _uiState.update { it.copy(structuralInputs = transform(it.structuralInputs)) }
+    }
+
+    fun resetStructuralInputs() {
+        _uiState.update { it.copy(structuralInputs = StructuralInputs()) }
+        emitMessage("Reset structural inputs to IS 456 defaults")
     }
 
     fun exportProjectJson(): String = ProjectSerializer.toJson(_uiState.value.project)

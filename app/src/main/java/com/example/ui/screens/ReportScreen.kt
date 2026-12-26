@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -26,8 +31,12 @@ import androidx.compose.material.icons.filled.Architecture
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Functions
+import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.SquareFoot
 import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material.icons.filled.Warning
@@ -36,23 +45,38 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.model.ReportCalculator
+import com.example.model.StructuralInputs
 import com.example.model.StructuralSummary
 import com.example.model.formatDimension
 import com.example.ui.AiTextUiState
@@ -62,6 +86,7 @@ import com.example.ui.theme.AuroAmberSoft
 import com.example.ui.theme.AuroSuccess
 import com.example.ui.theme.AuroSuccessSoft
 import com.example.ui.theme.AuroSuccessText
+import com.example.util.ReportExportUtils
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -71,8 +96,43 @@ fun ReportScreen(
     viewModel: AuroViewModel,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val project = uiState.project
-    val report = remember(project) { ReportCalculator.calculate(project) }
+    val inputs = uiState.structuralInputs
+    val report = remember(project, inputs) { ReportCalculator.calculate(project, inputs) }
+
+    val savePdfLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val bytes = ReportExportUtils.generatePdfBytes(project, report)
+                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                viewModel.notifyMessage("Saved aura_design_report.pdf")
+            } catch (_: Exception) {
+                viewModel.notifyMessage("Could not save PDF report")
+            }
+        }
+    }
+
+    val saveExcelLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        )
+    ) { uri ->
+        if (uri != null) {
+            try {
+                val bytes = ReportExportUtils.generateExcelXlsxBytes(project, report)
+                context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                viewModel.notifyMessage("Saved aura_design_structural.xlsx (4 sheets)")
+            } catch (_: Exception) {
+                viewModel.notifyMessage("Could not save Excel (.xlsx) file")
+            }
+        }
+    }
+
+    val onDownloadPdf = { savePdfLauncher.launch("aura_design_report.pdf") }
+    val onDownloadExcel = { saveExcelLauncher.launch("aura_design_structural.xlsx") }
 
     Column(
         modifier = modifier
@@ -82,9 +142,64 @@ fun ReportScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Column(
-            modifier = Modifier.widthIn(max = 780.dp).fillMaxWidth(),
+            modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            // Export & Download Bar (PDF + Excel Sheet)
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = onDownloadPdf,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFFDC2626),
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("download_pdf_button")
+                    ) {
+                        Icon(
+                            Icons.Default.PictureAsPdf,
+                            contentDescription = "Download PDF report",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Download PDF", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Button(
+                        onClick = onDownloadExcel,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF15803D),
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("download_excel_button")
+                    ) {
+                        Icon(
+                            Icons.Default.GridOn,
+                            contentDescription = "Download Excel spreadsheet",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Excel (.xlsx)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+
             // 2x2 KPI Grid
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -116,10 +231,26 @@ fun ReportScreen(
                 KpiCard(
                     title = "RCC Columns",
                     value = "${report.rccColumns} Nos",
-                    subtitle = "Est. structural grid",
+                    subtitle = "${report.structural.concreteGrade} • ${report.structural.steelGrade}",
                     modifier = Modifier.weight(1f)
                 )
             }
+
+            // Interactive Excel-Style Structural Sheet Card (Editable inputs + Live BOQ)
+            StructuralExcelSheetCard(
+                inputs = inputs,
+                structural = report.structural,
+                onUpdateInputs = viewModel::updateStructuralInputs,
+                onResetInputs = viewModel::resetStructuralInputs,
+                onDownloadPdf = onDownloadPdf,
+                onDownloadExcel = onDownloadExcel
+            )
+
+            // IS 456:2000 Structural Design Table
+            Is456StructuralTableCard(
+                structural = report.structural,
+                floors = project.floors
+            )
 
             // Gemini AI Vastu & Design Audit Card
             Card(
@@ -134,22 +265,15 @@ fun ReportScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                            Text(
-                                text = "Gemini AI Vastu & Design Audit",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                        }
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                        Text(
+                            text = "Gemini AI Vastu & Design Audit",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
                     }
 
                     Button(
@@ -258,10 +382,7 @@ fun ReportScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = "Rate per Sq. Ft.",
-                            style = MaterialTheme.typography.labelLarge
-                        )
+                        Text(text = "Rate per Sq. Ft.", style = MaterialTheme.typography.labelLarge)
                         Text(
                             text = "₹ ${project.ratePerSqft}",
                             style = MaterialTheme.typography.titleSmall,
@@ -359,12 +480,6 @@ fun ReportScreen(
                     }
                 }
             }
-
-            // IS 456:2000 Structural Design Table
-            Is456StructuralTableCard(
-                structural = report.structural,
-                floors = project.floors
-            )
 
             // Live Vastu Analyzer
             Card(
@@ -521,45 +636,362 @@ fun ReportScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun KpiCard(
-    title: String,
-    value: String,
-    subtitle: String,
-    modifier: Modifier = Modifier
+private fun StructuralExcelSheetCard(
+    inputs: StructuralInputs,
+    structural: StructuralSummary,
+    onUpdateInputs: ((StructuralInputs) -> StructuralInputs) -> Unit,
+    onResetInputs: () -> Unit,
+    onDownloadPdf: () -> Unit,
+    onDownloadExcel: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        modifier = modifier
+    var selectedRowIdx by remember { mutableStateOf(0) }
+    var sbcText by remember { mutableStateOf(inputs.sbcKnM2.toInt().toString()) }
+    var llText by remember { mutableStateOf(String.format(Locale.US, "%.1f", inputs.liveLoadKnM2)) }
+    var fhText by remember { mutableStateOf(String.format(Locale.US, "%.1f", inputs.floorHeightFt)) }
+    var rateText by remember { mutableStateOf(inputs.steelRatePerKg.toInt().toString()) }
+
+    LaunchedEffect(inputs.sbcKnM2, inputs.liveLoadKnM2, inputs.floorHeightFt, inputs.steelRatePerKg) {
+        if (sbcText.toFloatOrNull() != inputs.sbcKnM2) sbcText = inputs.sbcKnM2.toInt().toString()
+        if (llText.toFloatOrNull() != inputs.liveLoadKnM2) llText = String.format(Locale.US, "%.1f", inputs.liveLoadKnM2)
+        if (fhText.toFloatOrNull() != inputs.floorHeightFt) fhText = String.format(Locale.US, "%.1f", inputs.floorHeightFt)
+        if (rateText.toFloatOrNull() != inputs.steelRatePerKg) rateText = inputs.steelRatePerKg.toInt().toString()
+    }
+
+    val activeRow = structural.sheetRows.getOrNull(selectedRowIdx)
+    val formulaText = if (activeRow != null) {
+        "${activeRow.id} → ${activeRow.formulaNote}"
+    } else {
+        "=SUM(E2:E9) Concrete m³ | =SUM(G2:G9) Steel kg"
+    }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, Color(0xFF15803D).copy(alpha = 0.65f)),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.testTag("structural_excel_sheet_card")
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.secondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Card Title + Reset
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.GridOn, contentDescription = null, tint = Color(0xFF22C55E))
+                    Column {
+                        Text(
+                            text = "Structural Excel Sheet (Live BOQ)",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color(0xFF4ADE80)
+                        )
+                        Text(
+                            text = "Edit cells below to recalculate IS 456 sizing & steel qty",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onResetInputs,
+                    modifier = Modifier.testTag("reset_excel_inputs_button")
+                ) {
+                    Icon(Icons.Default.RestartAlt, contentDescription = "Reset structural inputs")
+                }
+            }
+
+            // Editable Input Cells Grid
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = sbcText,
+                    onValueChange = { txt ->
+                        sbcText = txt
+                        txt.toFloatOrNull()?.let { v ->
+                            if (v in 50f..500f) onUpdateInputs { it.copy(sbcKnM2 = v) }
+                        }
+                    },
+                    label = { Text("SBC (kN/m²)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("excel_sbc_input")
+                )
+                OutlinedTextField(
+                    value = llText,
+                    onValueChange = { txt ->
+                        llText = txt
+                        txt.toFloatOrNull()?.let { v ->
+                            if (v in 1.5f..5f) onUpdateInputs { it.copy(liveLoadKnM2 = v) }
+                        }
+                    },
+                    label = { Text("Live Load") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("excel_ll_input")
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = fhText,
+                    onValueChange = { txt ->
+                        fhText = txt
+                        txt.toFloatOrNull()?.let { v ->
+                            if (v in 8.5f..14f) onUpdateInputs { it.copy(floorHeightFt = v) }
+                        }
+                    },
+                    label = { Text("Floor Ht (ft)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("excel_fh_input")
+                )
+                OutlinedTextField(
+                    value = rateText,
+                    onValueChange = { txt ->
+                        rateText = txt
+                        txt.toFloatOrNull()?.let { v ->
+                            if (v in 30f..150f) onUpdateInputs { it.copy(steelRatePerKg = v) }
+                        }
+                    },
+                    label = { Text("Steel ₹/kg") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.weight(1f).testTag("excel_rate_input")
+                )
+            }
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf("Auto" to true, "M20" to false, "M25" to false, "M30" to false).forEach { (lbl, isAuto) ->
+                    val selected = if (isAuto) inputs.autoConcreteGrade else (!inputs.autoConcreteGrade && inputs.concreteGrade == lbl)
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            onUpdateInputs {
+                                if (isAuto) it.copy(autoConcreteGrade = true)
+                                else it.copy(autoConcreteGrade = false, concreteGrade = lbl)
+                            }
+                        },
+                        label = { Text(lbl) }
+                    )
+                }
+                listOf("Fe 415", "Fe 500", "Fe 550").forEach { sg ->
+                    FilterChip(
+                        selected = inputs.steelGrade == sg,
+                        onClick = { onUpdateInputs { it.copy(steelGrade = sg) } },
+                        label = { Text(sg) }
+                    )
+                }
+            }
+
+            // Formula Bar (fx)
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        Icons.Default.Functions,
+                        contentDescription = null,
+                        tint = Color(0xFF4ADE80),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = formulaText,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // Excel-Style Grid (Column letters A..G + Row numbers 1..10)
+            val hScroll = rememberScrollState()
+            val borderColor = MaterialTheme.colorScheme.outline
+            val excelHeaderBg = Color(0xFF14532D)
+            val colWidths = listOf(30.dp, 46.dp, 134.dp, 46.dp, 138.dp, 86.dp, 82.dp, 92.dp, 108.dp)
+            val totalWidth = colWidths.fold(0.dp) { acc, w -> acc + w }
+
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                border = BorderStroke(1.dp, borderColor),
+                color = MaterialTheme.colorScheme.background,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.horizontalScroll(hScroll)) {
+                    // Column letter row (#, A, B, C, D, E, F, G, H)
+                    Row(
+                        modifier = Modifier
+                            .background(Color(0xFF0F2F1F))
+                            .border(0.5.dp, borderColor)
+                    ) {
+                        val letters = listOf("#", "A", "B", "C", "D", "E", "F", "G", "H")
+                        letters.forEachIndexed { idx, letter ->
+                            ExcelCell(
+                                text = letter,
+                                width = colWidths[idx],
+                                bold = true,
+                                align = TextAlign.Center,
+                                textColor = Color(0xFF86EFAC),
+                                borderColor = borderColor
+                            )
+                        }
+                    }
+
+                    // Row 1: Column titles
+                    Row(modifier = Modifier.background(excelHeaderBg)) {
+                        val heads = listOf("1", "ID", "Element", "Nos", "Dimensions (mm/m)", "Conc (m³)", "kg/m³", "Steel (kg)", "Cost (₹)")
+                        heads.forEachIndexed { idx, title ->
+                            ExcelCell(
+                                text = title,
+                                width = colWidths[idx],
+                                bold = true,
+                                align = if (idx >= 3 && idx != 4) TextAlign.End else TextAlign.Start,
+                                textColor = Color.White,
+                                borderColor = borderColor
+                            )
+                        }
+                    }
+
+                    // Data rows 2..N
+                    structural.sheetRows.forEachIndexed { idx, r ->
+                        val isSelected = idx == selectedRowIdx
+                        val bg = when {
+                            isSelected -> Color(0xFF14532D).copy(alpha = 0.35f)
+                            idx % 2 == 0 -> MaterialTheme.colorScheme.surface
+                            else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .background(bg)
+                                .clickable { selectedRowIdx = idx }
+                        ) {
+                            ExcelCell("${idx + 2}", colWidths[0], align = TextAlign.Center, textColor = MaterialTheme.colorScheme.onSurfaceVariant, borderColor = borderColor)
+                            ExcelCell(r.id, colWidths[1], bold = true, textColor = MaterialTheme.colorScheme.primary, borderColor = borderColor)
+                            ExcelCell(r.element, colWidths[2], borderColor = borderColor)
+                            ExcelCell(r.count.toString(), colWidths[3], align = TextAlign.End, mono = true, borderColor = borderColor)
+                            ExcelCell(r.dimensionLabel, colWidths[4], mono = true, borderColor = borderColor)
+                            ExcelCell(String.format(Locale.US, "%.2f", r.concreteM3), colWidths[5], align = TextAlign.End, mono = true, borderColor = borderColor)
+                            ExcelCell(String.format(Locale.US, "%.0f", r.steelKgPerM3), colWidths[6], align = TextAlign.End, mono = true, borderColor = borderColor)
+                            ExcelCell(String.format(Locale.US, "%.0f", r.steelKg), colWidths[7], bold = true, align = TextAlign.End, mono = true, textColor = MaterialTheme.colorScheme.secondary, borderColor = borderColor)
+                            ExcelCell(String.format(Locale.US, "₹%.0f", r.steelCostRs), colWidths[8], align = TextAlign.End, mono = true, borderColor = borderColor)
+                        }
+                    }
+
+                    // TOTAL (=SUM) footer row
+                    Row(modifier = Modifier.background(Color(0xFF1E3A2F))) {
+                        val lastNum = structural.sheetRows.size + 2
+                        ExcelCell("$lastNum", colWidths[0], align = TextAlign.Center, bold = true, textColor = Color(0xFF86EFAC), borderColor = borderColor)
+                        ExcelCell("SUM", colWidths[1], bold = true, textColor = Color(0xFFFDE047), borderColor = borderColor)
+                        ExcelCell("All RCC Members", colWidths[2], bold = true, textColor = Color.White, borderColor = borderColor)
+                        ExcelCell(structural.sheetRows.sumOf { it.count }.toString(), colWidths[3], bold = true, align = TextAlign.End, mono = true, textColor = Color.White, borderColor = borderColor)
+                        ExcelCell(String.format(Locale.US, "%.0f cft Conc.", structural.totalConcreteCft), colWidths[4], bold = true, mono = true, textColor = Color(0xFF86EFAC), borderColor = borderColor)
+                        ExcelCell(String.format(Locale.US, "%.2f", structural.totalConcreteM3), colWidths[5], bold = true, align = TextAlign.End, mono = true, textColor = Color(0xFFFDE047), borderColor = borderColor)
+                        ExcelCell("-", colWidths[6], align = TextAlign.Center, textColor = Color.White, borderColor = borderColor)
+                        ExcelCell(String.format(Locale.US, "%.0f", structural.totalSteelKg), colWidths[7], bold = true, align = TextAlign.End, mono = true, textColor = Color(0xFFFDE047), borderColor = borderColor)
+                        ExcelCell(String.format(Locale.US, "₹%.0f", structural.totalSteelCostRs), colWidths[8], bold = true, align = TextAlign.End, mono = true, textColor = Color(0xFFFDE047), borderColor = borderColor)
+                    }
+                    HorizontalDivider(color = borderColor, modifier = Modifier.width(totalWidth))
+                }
+            }
+
+            // Summary strip + Direct Sheet Exports
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = String.format(Locale.US, "Concrete: %.2f m³ (%.0f cft)", structural.totalConcreteM3, structural.totalConcreteCft),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                Text(
+                    text = String.format(Locale.US, "Steel: %.2f MT", structural.totalSteelMt),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDownloadPdf,
+                    modifier = Modifier.weight(1f).testTag("sheet_download_pdf_button")
+                ) {
+                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Save PDF")
+                }
+                OutlinedButton(
+                    onClick = onDownloadExcel,
+                    modifier = Modifier.weight(1f).testTag("sheet_download_excel_button")
+                ) {
+                    Icon(Icons.Default.GridOn, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Save Excel")
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun ExcelCell(
+    text: String,
+    width: Dp,
+    borderColor: Color,
+    bold: Boolean = false,
+    mono: Boolean = false,
+    align: TextAlign = TextAlign.Start,
+    textColor: Color = MaterialTheme.colorScheme.onSurface
+) {
+    Box(
+        modifier = Modifier
+            .width(width)
+            .border(0.5.dp, borderColor.copy(alpha = 0.7f))
+            .padding(horizontal = 6.dp, vertical = 7.dp),
+        contentAlignment = when (align) {
+            TextAlign.End -> Alignment.CenterEnd
+            TextAlign.Center -> Alignment.Center
+            else -> Alignment.CenterStart
+        }
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default,
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal
+            ),
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = align
+        )
     }
 }
 
@@ -602,7 +1034,6 @@ private fun Is456StructuralTableCard(
                 }
             }
 
-            // Key IS 456:2000 Design Parameters Strip
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -617,7 +1048,6 @@ private fun Is456StructuralTableCard(
                 ParamChip("Ld: ${structural.developmentLength}")
             }
 
-            // Horizontally scrollable table so columns stay clean on mobile screens
             val hScroll = rememberScrollState()
             Surface(
                 shape = RoundedCornerShape(10.dp),
@@ -625,11 +1055,7 @@ private fun Is456StructuralTableCard(
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    modifier = Modifier
-                        .horizontalScroll(hScroll)
-                ) {
-                    // Header row
+                Column(modifier = Modifier.horizontalScroll(hScroll)) {
                     Row(
                         modifier = Modifier
                             .background(MaterialTheme.colorScheme.secondaryContainer)
@@ -682,7 +1108,7 @@ private fun Is456StructuralTableCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "Swipe table horizontally to view all columns. Preliminary sizing per IS 456:2000 & IS 875 (2 kN/m² live load); verify final drawings with a licensed structural engineer after soil SBC testing and IS 1893 seismic checks.",
+                    text = "Swipe table horizontally to view all columns. Preliminary sizing per IS 456:2000 & IS 875; verify final drawings with a licensed structural engineer after soil SBC testing and IS 1893 seismic checks.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -710,7 +1136,7 @@ private fun ParamChip(label: String) {
 @Composable
 private fun TableCell(
     text: String,
-    width: androidx.compose.ui.unit.Dp,
+    width: Dp,
     isHeader: Boolean = false,
     isMember: Boolean = false
 ) {
@@ -739,3 +1165,44 @@ private fun TableCell(
     )
 }
 
+@Composable
+private fun KpiCard(
+    title: String,
+    value: String,
+    subtitle: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        modifier = modifier
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
