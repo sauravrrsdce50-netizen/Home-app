@@ -118,12 +118,14 @@ object FirstPersonWalkthroughRenderer {
                 val currIn = curr.z >= NEAR_Z
                 if (currIn) {
                     if (!prevIn) {
-                        val t = (NEAR_Z - prev.z) / (curr.z - prev.z)
+                        val denom = curr.z - prev.z
+                        val t = if (kotlin.math.abs(denom) > 1e-5f) ((NEAR_Z - prev.z) / denom).coerceIn(0f, 1f) else 0f
                         out.add(V3(prev.x + t * (curr.x - prev.x), prev.y + t * (curr.y - prev.y), NEAR_Z))
                     }
                     out.add(curr)
                 } else if (prevIn) {
-                    val t = (NEAR_Z - prev.z) / (curr.z - prev.z)
+                    val denom = curr.z - prev.z
+                    val t = if (kotlin.math.abs(denom) > 1e-5f) ((NEAR_Z - prev.z) / denom).coerceIn(0f, 1f) else 0f
                     out.add(V3(prev.x + t * (curr.x - prev.x), prev.y + t * (curr.y - prev.y), NEAR_Z))
                 }
                 prev = curr
@@ -251,12 +253,16 @@ object FirstPersonWalkthroughRenderer {
                 else addBox(fixed0, yy0, s0, fixed1, yy1, s1, col)
             }
 
-            if (hasDoor && len > 2.2f) {
-                val openW = doorW.coerceIn(2.0f, len - 0.6f)
+            if (hasDoor && len > 2.65f) {
+                val maxOpen = (len - 0.6f).coerceAtLeast(1.8f)
+                val openW = doorW.coerceIn(min(2.0f, maxOpen), maxOpen)
                 val off = doorOffsetRatio.coerceIn(0.12f, 0.88f)
-                val o0 = (span0 + (len - openW) * off).coerceIn(span0 + 0.15f, span1 - openW - 0.15f)
-                val o1 = o0 + openW
-                val dTop = min(yTop - 0.3f, yBot + doorH.coerceIn(6.0f, 8.2f))
+                val oMin = span0 + 0.15f
+                val oMax = max(oMin, span1 - openW - 0.15f)
+                val o0 = (span0 + (len - openW) * off).coerceIn(oMin, oMax)
+                val o1 = min(span1 - 0.05f, o0 + openW)
+                val dTopMax = max(yBot + 3.5f, yTop - 0.3f)
+                val dTop = min(dTopMax, yBot + doorH.coerceIn(4.0f, 8.2f))
                 segBox(span0, o0, yBot, yTop)
                 segBox(o1, span1, yBot, yTop)
                 segBox(o0, o1, dTop, yTop)
@@ -277,12 +283,13 @@ object FirstPersonWalkthroughRenderer {
                 // Baseboard skirting
                 segBox(span0, o0, yBot, yBot + 0.38f, skirtCol)
                 segBox(o1, span1, yBot, yBot + 0.38f, skirtCol)
-            } else if (hasWindow && len > 2.2f) {
-                val openW = winW.coerceIn(1.6f, len - 0.6f)
+            } else if (hasWindow && len > 2.35f) {
+                val maxOpen = (len - 0.6f).coerceAtLeast(1.4f)
+                val openW = winW.coerceIn(min(1.6f, maxOpen), maxOpen)
                 val o0 = span0 + (len - openW) * 0.5f
                 val o1 = o0 + openW
                 val sillY = yBot + 3.0f
-                val lintelY = min(yTop - 0.4f, sillY + 4.0f)
+                val lintelY = max(sillY + 1.0f, min(yTop - 0.4f, sillY + 4.0f))
                 segBox(span0, o0, yBot, yTop)
                 segBox(o1, span1, yBot, yTop)
                 segBox(o0, o1, yBot, sillY)
@@ -313,8 +320,11 @@ object FirstPersonWalkthroughRenderer {
                 val dist = sqrt((cx - pose.x) * (cx - pose.x) + (cz - pose.z) * (cz - pose.z))
                 if (dist > MAX_RENDER_DIST) continue
 
-                val wt = (if (b.wallThickness > 0.05f) b.wallThickness else project.innerWallInches / 12f)
-                    .coerceIn(0.28f, min(b.w, b.h) * 0.18f)
+                val minDim = min(b.w, b.h)
+                if (minDim < 0.3f) continue
+                val maxWt = max(0.08f, minDim * 0.18f)
+                val rawWt = if (b.wallThickness > 0.05f) b.wallThickness else project.innerWallInches / 12f
+                val wt = rawWt.coerceIn(min(0.28f, maxWt), maxWt)
 
                 when (b.type) {
                     "gate" -> {
@@ -448,12 +458,19 @@ object FirstPersonWalkthroughRenderer {
 
         for (q in quads) {
             path.reset()
+            var valid = true
             q.pts.forEachIndexed { i, p ->
-                val invZ = focal / p.z
+                val safeZ = max(NEAR_Z, p.z)
+                val invZ = focal / safeZ
                 val sx = halfW + p.x * invZ
                 val sy = halfH - p.y * invZ
+                if (!sx.isFinite() || !sy.isFinite()) {
+                    valid = false
+                    return@forEachIndexed
+                }
                 if (i == 0) path.moveTo(sx, sy) else path.lineTo(sx, sy)
             }
+            if (!valid) continue
             path.close()
             fillP.color = q.fillColor
             canvas.drawPath(path, fillP)

@@ -238,9 +238,24 @@ object CompleteDrawingsPdfExporter {
         for (b in blocks) {
             ArchitecturalSymbols.drawRoomWallAndDetails(
                 canvas = c, b = b, ox = ox, oy = oy, scale = scale, dark = false, isSelected = false,
-                showFurniture = project.showFurniture, showDoorsWindows = project.showDoorsWindows,
-                wallColorArgb = wallColor, wallFillArgb = wallFill, accentArgb = amber
+                showFurniture = project.showFurniture, showDoorsWindows = false,
+                wallColorArgb = wallColor, wallFillArgb = wallFill, accentArgb = amber,
+                drawRoomWalls = false
             )
+        }
+        ArchitecturalSymbols.drawUniformWalls(
+            canvas = c, project = project, floorIndex = floorIndex,
+            ox = ox, oy = oy, scale = scale,
+            wallColorArgb = wallColor, wallFillArgb = wallFill
+        )
+        for (b in blocks) {
+            if (project.showDoorsWindows) {
+                ArchitecturalSymbols.drawBlockOpenings(
+                    canvas = c, b = b, ox = ox, oy = oy, scale = scale, dark = false,
+                    innerWallInches = project.innerWallInches, outerWallInches = project.outerWallInches,
+                    plotW = project.plotW, plotL = project.plotL
+                )
+            }
             if (b.type != "column") {
                 val lx = ox + (b.x + b.w / 2f) * scale
                 val ly = oy + (b.y + b.h / 2f) * scale
@@ -335,9 +350,25 @@ object CompleteDrawingsPdfExporter {
             if (b.type == "column") continue
             ArchitecturalSymbols.drawRoomWallAndDetails(
                 canvas = c, b = b, ox = ox, oy = oy, scale = scale, dark = false, isSelected = false,
-                showFurniture = false, showDoorsWindows = project.showDoorsWindows,
-                wallColorArgb = wallColor, wallFillArgb = wallFill, accentArgb = amber
+                showFurniture = false, showDoorsWindows = false,
+                wallColorArgb = wallColor, wallFillArgb = wallFill, accentArgb = amber,
+                drawRoomWalls = false
             )
+        }
+        ArchitecturalSymbols.drawUniformWalls(
+            canvas = c, project = project, floorIndex = 0,
+            ox = ox, oy = oy, scale = scale,
+            wallColorArgb = wallColor, wallFillArgb = wallFill
+        )
+        for (b in project.blocksForFloor(0)) {
+            if (b.type == "column") continue
+            if (project.showDoorsWindows) {
+                ArchitecturalSymbols.drawBlockOpenings(
+                    canvas = c, b = b, ox = ox, oy = oy, scale = scale, dark = false,
+                    innerWallInches = project.innerWallInches, outerWallInches = project.outerWallInches,
+                    plotW = project.plotW, plotL = project.plotL
+                )
+            }
             val lx = ox + (b.x + b.w / 2f) * scale
             val ly = oy + (b.y + b.h / 2f) * scale
             val fz = min(7.5f, max(4.8f, min(b.w, b.h) * scale * 0.14f))
@@ -567,12 +598,14 @@ object CompleteDrawingsPdfExporter {
         colPlan.columns.forEach { col ->
             val gx = ox + col.x * scale
             val gy = oy + col.y * scale
-            val hw = max(2.8f, (col.widthIn / 12f) * scale * 0.5f)
-            val hd = max(2.8f, (col.depthIn / 12f) * scale * 0.5f)
+            val cw = max(5.6f, (col.widthIn / 12f) * scale)
+            val cd = max(5.6f, (col.depthIn / 12f) * scale)
+            val cLeft = (gx - cw / 2f).coerceIn(ox, max(ox, ox + dw - cw))
+            val cTop = (gy - cd / 2f).coerceIn(oy, max(oy, oy + dh - cd))
             c.drawRect(gx - pccHalf, gy - pccHalf, gx + pccHalf, gy + pccHalf, pccP)
             c.drawRect(gx - ftgHalf, gy - ftgHalf, gx + ftgHalf, gy + ftgHalf, ftgP)
-            c.drawRect(gx - hw, gy - hd, gx + hw, gy + hd, colP)
-            c.drawText(col.label, gx + hw + 8f, gy - hd - 1f, Paint(lbl).apply { textSize = 5.8f; color = Color.parseColor("#DC2626") })
+            c.drawRect(cLeft, cTop, cLeft + cw, cTop + cd, colP)
+            c.drawText(col.label, cLeft + cw + 8f, cTop - 1f, Paint(lbl).apply { textSize = 5.8f; color = Color.parseColor("#DC2626") })
         }
 
         // Side summary notes

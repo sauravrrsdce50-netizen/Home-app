@@ -401,13 +401,9 @@ fun CadPlanCanvas(
         val wallColorArgb = wallColor.toArgb()
         val amberArgb = AuroAmber.toArgb()
 
+        // Pass 1: Room floor fills & furniture (walls drawn once below via WallTopologyEngine)
         for (b in project.currentBlocks) {
             val isSel = b.id == selectedBlockId
-            val left = ox + b.x * s
-            val top = oy + b.y * s
-            val bw = b.w * s
-            val bh = b.h * s
-
             drawIntoCanvas { canvas ->
                 ArchitecturalSymbols.drawRoomWallAndDetails(
                     canvas = canvas.nativeCanvas,
@@ -418,11 +414,52 @@ fun CadPlanCanvas(
                     dark = dark,
                     isSelected = isSel,
                     showFurniture = project.showFurniture,
-                    showDoorsWindows = project.showDoorsWindows,
+                    showDoorsWindows = false,
                     wallColorArgb = wallColorArgb,
                     wallFillArgb = wallFillArgb,
-                    accentArgb = amberArgb
+                    accentArgb = amberArgb,
+                    drawRoomWalls = false
                 )
+            }
+        }
+
+        // Pass 2: Deduplicated single-thickness shared common room walls & outer perimeter walls
+        drawIntoCanvas { canvas ->
+            ArchitecturalSymbols.drawUniformWalls(
+                canvas = canvas.nativeCanvas,
+                project = project,
+                floorIndex = project.activeFloor,
+                ox = ox,
+                oy = oy,
+                scale = s,
+                wallColorArgb = wallColorArgb,
+                wallFillArgb = wallFillArgb
+            )
+        }
+
+        // Pass 3: Customizable door swings, triple-line windows, stairs, passage markers, labels & selection handles
+        for (b in project.currentBlocks) {
+            val isSel = b.id == selectedBlockId
+            val left = ox + b.x * s
+            val top = oy + b.y * s
+            val bw = b.w * s
+            val bh = b.h * s
+
+            if (project.showDoorsWindows) {
+                drawIntoCanvas { canvas ->
+                    ArchitecturalSymbols.drawBlockOpenings(
+                        canvas = canvas.nativeCanvas,
+                        b = b,
+                        ox = ox,
+                        oy = oy,
+                        scale = s,
+                        dark = dark,
+                        innerWallInches = project.innerWallInches,
+                        outerWallInches = project.outerWallInches,
+                        plotW = w,
+                        plotL = l
+                    )
+                }
             }
 
             // Staircase treads

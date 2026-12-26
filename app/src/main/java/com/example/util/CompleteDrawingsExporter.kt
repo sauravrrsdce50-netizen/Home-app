@@ -8,6 +8,7 @@ import com.example.model.HouseProject
 import com.example.model.ProjectReport
 import com.example.model.RoomBlock
 import com.example.model.StudioOfficeInfo
+import com.example.model.WallTopologyEngine
 import com.example.model.formatDimension
 import com.example.ui.components.SectionElevationRenderer
 import java.util.Locale
@@ -83,8 +84,29 @@ object CompleteDrawingsExporter {
             sb.appendLine("0\nARC\n8\n$layer\n10\n${fmt(cx)}\n20\n${fmt(cy)}\n30\n0.0\n40\n${fmt(r)}\n50\n${fmt(startDeg)}\n51\n${fmt(endDeg)}")
         }
 
+        fun toAscii(raw: String): String = buildString {
+            for (ch in raw) {
+                when (ch) {
+                    '\n', '\r', '\t' -> append(' ')
+                    '×' -> append('x')
+                    '→' -> append("->")
+                    '←' -> append("<-")
+                    '•' -> append('|')
+                    '°' -> append("deg")
+                    '₹' -> append("Rs.")
+                    '≤' -> append("<=")
+                    '≥' -> append(">=")
+                    'τ' -> append("tau")
+                    'Ø', 'ø' -> append("dia")
+                    '—', '–' -> append('-')
+                    '²' -> append('2')
+                    else -> if (ch.code in 32..126) append(ch)
+                }
+            }
+        }
+
         fun dxfText(layer: String, x: Float, y: Float, h: Float, text: String, center: Boolean = true) {
-            val clean = text.replace("\n", " ").replace("\r", " ")
+            val clean = toAscii(text)
             sb.appendLine("0\nTEXT\n8\n$layer\n10\n${fmt(x)}\n20\n${fmt(y)}\n30\n0.0\n40\n${fmt(max(0.28f, h))}\n1\n$clean")
             if (center) {
                 sb.appendLine("72\n1\n11\n${fmt(x)}\n21\n${fmt(y)}\n31\n0.0")
@@ -112,10 +134,22 @@ object CompleteDrawingsExporter {
             dxfText("A-TITLE-A3", cx, cy + r * 1.15f, r * 0.65f, "N")
         }
 
+        fun drawScaleBar(x: Float, y: Float, planScale: Float) {
+            val barFt = 10f
+            val segW = (barFt / 2f) * planScale
+            val bh = max(0.45f, 0.5f * planScale)
+            dxfRect("A-DIMS", x, y, segW, bh)
+            dxfRect("A-DIMS", x + segW, y, segW, bh)
+            dxfLine("A-DIMS", x, y + bh * 0.5f, x + segW, y + bh * 0.5f)
+            dxfText("A-DIMS", x, y + bh + 0.55f, 0.42f, "0")
+            dxfText("A-DIMS", x + segW, y + bh + 0.55f, 0.42f, "5'")
+            dxfText("A-DIMS", x + segW * 2f, y + bh + 0.55f, 0.42f, "10'")
+        }
+
         fun drawA3SheetFrame(sx: Float, sheetNo: String, title: String, scaleLabel: String): FloatArray {
-            // Double A3 landscape border
+            // Double ISO A3 Landscape border (left filing margin slightly wider for binding)
             dxfRect("A-BORDER-A3", sx, 0f, sheetW, sheetH)
-            dxfRect("A-BORDER-A3", sx + 0.8f, 0.8f, sheetW - 1.6f, sheetH - 1.6f)
+            dxfRect("A-BORDER-A3", sx + 1.4f, 0.8f, sheetW - 2.2f, sheetH - 1.6f)
             // Bottom title block bar
             val tbY = 0.8f
             val tbW = sheetW - 1.6f
@@ -152,19 +186,28 @@ object CompleteDrawingsExporter {
             return floatArrayOf(sx + pad, tbY + titleH + pad, sx + sheetW - pad, sheetH - pad)
         }
 
-        // --- HEADER ---
+        // --- HEADER (Strict AutoCAD R12 AC1009 compliant — NO invalid R2000+ vars like $INSUNITS) ---
         val totalW = (sheetW + sheetGap) * SHEET_COUNT
         sb.appendLine("0\nSECTION\n2\nHEADER")
         sb.appendLine("9\n\$ACADVER\n1\nAC1009")
-        sb.appendLine("9\n\$INSUNITS\n70\n2") // Feet
+        sb.appendLine("9\n\$LUNITS\n70\n4")
+        sb.appendLine("9\n\$LUPREC\n70\n2")
+        sb.appendLine("9\n\$FILLMODE\n70\n1")
         sb.appendLine("9\n\$LIMMIN\n10\n0.0\n20\n0.0")
         sb.appendLine("9\n\$LIMMAX\n10\n${fmt(totalW)}\n20\n${fmt(sheetH)}")
         sb.appendLine("9\n\$EXTMIN\n10\n-4.0\n20\n-4.0\n30\n0.0")
         sb.appendLine("9\n\$EXTMAX\n10\n${fmt(totalW + 4f)}\n20\n${fmt(sheetH + 4f)}\n30\n0.0")
         sb.appendLine("0\nENDSEC")
 
-        // --- TABLES (LTYPE + 22 named color-coded LAYERs) ---
+        // --- TABLES (VPORT + LTYPE + 22 named color-coded LAYERs) ---
         sb.appendLine("0\nSECTION\n2\nTABLES")
+        val viewH = max(sheetH * 1.15f, (totalW / A3_RATIO) * 0.42f)
+        sb.appendLine("0\nTABLE\n2\nVPORT\n70\n1")
+        sb.appendLine("0\nVPORT\n2\n*ACTIVE\n70\n0")
+        sb.appendLine("10\n0.0\n20\n0.0\n11\n1.0\n21\n1.0")
+        sb.appendLine("12\n${fmt(totalW * 0.5f)}\n22\n${fmt(sheetH * 0.5f)}")
+        sb.appendLine("40\n${fmt(viewH)}\n41\n${fmt(totalW / max(1f, sheetH))}")
+        sb.appendLine("0\nENDTAB")
         sb.appendLine("0\nTABLE\n2\nLTYPE\n70\n3")
         sb.appendLine("0\nLTYPE\n2\nCONTINUOUS\n70\n0\n3\nSolid line\n72\n65\n73\n0\n40\n0.0")
         sb.appendLine("0\nLTYPE\n2\nCENTER\n70\n0\n3\nCenter ____ _ ____\n72\n65\n73\n4\n40\n2.4\n49\n1.4\n49\n-0.35\n49\n0.3\n49\n-0.35")
@@ -176,7 +219,7 @@ object CompleteDrawingsExporter {
             Triple("A-TITLE-A3", 7, "CONTINUOUS"),
             Triple("A-PLOT-BOUNDARY", 3, "CENTER"),
             Triple("A-WALL-EXT", 7, "CONTINUOUS"),
-            Triple("A-WALL-INT", 252, "CONTINUOUS"),
+            Triple("A-WALL-INT", 9, "CONTINUOUS"),
             Triple("A-DOOR", 30, "CONTINUOUS"),
             Triple("A-WINDOW", 4, "CONTINUOUS"),
             Triple("A-FURN", 8, "CONTINUOUS"),
@@ -221,6 +264,26 @@ object CompleteDrawingsExporter {
             dxfText("A-DIMS", sx(plotW / 2f), sy(-1.4f), 0.72f * planScale, "WIDTH: ${formatDimension(plotW, project.unit)}")
             dxfText("A-DIMS", sx(plotW / 2f), sy(plotL + 1.8f), 0.72f * planScale, "ROAD SIDE (${project.facing.uppercase()} FACING)")
 
+            // Draw deduplicated single-thickness walls (shared common walls drawn ONCE, broken cleanly at doors/windows!)
+            val topology = WallTopologyEngine.build(project, floorIdx)
+            for (wall in topology.walls) {
+                val wLayer = wallLayerOverride ?: if (wall.isOuter) "A-WALL-EXT" else "A-WALL-INT"
+                val solids = WallTopologyEngine.subtractOpenings(wall, topology.openings)
+                for ((s0, s1) in solids) {
+                    if (wall.horizontal) {
+                        val yTopD = sy(wall.bandStartFt)
+                        val yBotD = sy(wall.bandEndFt)
+                        dxfRect(wLayer, sx(s0), yBotD, (s1 - s0) * planScale, (yTopD - yBotD))
+                    } else {
+                        val xLeftD = sx(wall.bandStartFt)
+                        val xRightD = sx(wall.bandEndFt)
+                        val yBotD = sy(s1)
+                        val yTopD = sy(s0)
+                        dxfRect(wLayer, xLeftD, yBotD, (xRightD - xLeftD), (yTopD - yBotD))
+                    }
+                }
+            }
+
             for (b in project.blocksForFloor(floorIdx)) {
                 if (b.type == "column") continue
                 val rx = sx(b.x)
@@ -228,14 +291,6 @@ object CompleteDrawingsExporter {
                 val rw = b.w * planScale
                 val rh = b.h * planScale
                 val touchesOuter = b.x <= 0.6f || b.y <= 0.6f || b.x + b.w >= plotW - 0.6f || b.y + b.h >= plotL - 0.6f
-                val defaultWallLayer = if (touchesOuter) "A-WALL-EXT" else "A-WALL-INT"
-                val wLayer = wallLayerOverride ?: when (b.type) {
-                    "stair" -> "A-STAIR"
-                    "passage" -> "A-PASSAGE"
-                    else -> defaultWallLayer
-                }
-
-                dxfRect(wLayer, rx, ry, rw, rh)
                 val rawWtFt = when {
                     b.type == "passage" || b.type == "parking" || b.type == "gate" || b.type == "ots" -> 0f
                     project.uniformInnerWalls && !touchesOuter -> project.innerWallInches / 12f
@@ -243,8 +298,13 @@ object CompleteDrawingsExporter {
                     else -> (if (touchesOuter) project.outerWallInches else project.innerWallInches) / 12f
                 }
                 val wt = rawWtFt * planScale
-                if (wt > 0.06f * planScale && rw > wt * 2.4f && rh > wt * 2.4f && b.type != "stair") {
-                    dxfRect(wallLayerOverride ?: "A-WALL-INT", rx + wt, ry + wt, rw - wt * 2f, rh - wt * 2f)
+                if (b.type == "passage" || b.type == "parking" || b.type == "gate" || b.type == "ots" || b.type == "stair") {
+                    val specialLayer = when (b.type) {
+                        "stair" -> "A-STAIR"
+                        "passage" -> "A-PASSAGE"
+                        else -> "A-WALL-INT"
+                    }
+                    dxfRect(specialLayer, rx, ry, rw, rh)
                 }
 
                 if (b.type == "stair") {
@@ -472,6 +532,7 @@ object CompleteDrawingsExporter {
         val sc1 = min((cw1 - 6f) / plotW, (ch1 - 6f) / plotL).coerceAtMost(1.3f)
         drawFloorPlanDxf(0, c1[0] + (cw1 - plotW * sc1) / 2f, c1[1] + (ch1 - plotL * sc1) / 2f + 1f, sc1, showFurn = true, showLabels = true)
         drawNorthArrow(c1[0] + cw1 - 3f, c1[3] - 4f, 1.8f)
+        drawScaleBar(c1[0] + 1.5f, c1[1] + 0.6f, sc1)
         // Schedule on right
         val schedX1 = c1[0] + cw1 + 2.5f
         var schedY1 = c1[3] - 2.5f
@@ -519,16 +580,16 @@ object CompleteDrawingsExporter {
             dxfCircle("S-COL-MARK", ox3 - 3.6f * sc3, gy, 0.9f * sc3)
             dxfText("S-COL-MARK", ox3 - 3.6f * sc3, gy - 0.25f * sc3, 0.72f * sc3, axis.label.ifBlank { "${j + 1}" })
         }
-        // RCC Columns overlaid cleanly on S-COLUMN with diagonal crosshatch
+        // RCC Columns overlaid cleanly on S-COLUMN, clamped flush inside plot bounds with diagonal crosshatch
         colPlan.columns.forEach { col ->
             val cw = (col.widthIn / 12f) * sc3
             val cd = (col.depthIn / 12f) * sc3
-            val cx = ox3 + col.x * sc3
-            val cy = oy3 + (plotL - col.y) * sc3
-            dxfRect("S-COLUMN", cx - cw / 2f, cy - cd / 2f, cw, cd)
-            dxfLine("S-COLUMN", cx - cw / 2f, cy - cd / 2f, cx + cw / 2f, cy + cd / 2f)
-            dxfLine("S-COLUMN", cx - cw / 2f, cy + cd / 2f, cx + cw / 2f, cy - cd / 2f)
-            dxfText("S-COL-MARK", cx + cw * 0.7f, cy + cd * 0.65f, 0.52f * sc3, col.label, center = false)
+            val cLeft = (ox3 + col.x * sc3 - cw / 2f).coerceIn(ox3, max(ox3, ox3 + plotW * sc3 - cw))
+            val cBot = (oy3 + (plotL - col.y) * sc3 - cd / 2f).coerceIn(oy3, max(oy3, oy3 + plotL * sc3 - cd))
+            dxfRect("S-COLUMN", cLeft, cBot, cw, cd)
+            dxfLine("S-COLUMN", cLeft, cBot, cLeft + cw, cBot + cd)
+            dxfLine("S-COLUMN", cLeft, cBot + cd, cLeft + cw, cBot)
+            dxfText("S-COL-MARK", cLeft + cw + 0.35f, cBot + cd + 0.25f, 0.52f * sc3, col.label, center = false)
         }
         // Right side Column Marking Schedule table
         val tX = c3[0] + cw3 + 2.5f
@@ -570,9 +631,11 @@ object CompleteDrawingsExporter {
             val ftg = 4.0f * sc4
             val cw = (col.widthIn / 12f) * sc4
             val cd = (col.depthIn / 12f) * sc4
+            val cLeft = (cx - cw / 2f).coerceIn(ox4, max(ox4, ox4 + plotW * sc4 - cw))
+            val cBot = (cy - cd / 2f).coerceIn(oy4, max(oy4, oy4 + plotL * sc4 - cd))
             dxfRect("S-FOOTING", cx - ftg / 2f, cy - ftg / 2f, ftg, ftg)
-            dxfRect("S-COLUMN", cx - cw / 2f, cy - cd / 2f, cw, cd)
-            dxfText("S-COL-MARK", cx + ftg * 0.2f, cy + ftg * 0.28f, 0.48f * sc4, col.label, center = false)
+            dxfRect("S-COLUMN", cLeft, cBot, cw, cd)
+            dxfText("S-COL-MARK", cLeft + cw + 0.35f, cBot + cd + 0.35f, 0.48f * sc4, col.label, center = false)
         }
 
         // === SHEET 5: S-02 Floor Beam & Slab Framing Plan + Longitudinal/Cross Sections ===

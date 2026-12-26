@@ -121,7 +121,7 @@ object ColumnLayoutEngine {
                     insideOpenRoom || blocksDoor -> false
                     isPerimeter && (cornerHits >= 1 || hasLargeGapNearby(gx, gy, finalXs, finalYs)) -> true
                     !isPerimeter && cornerHits >= 2 -> true
-                    !isPerimeter && cornerHits >= 1 && plotW >= 18f && plotL >= 24f -> true
+                    !isPerimeter && cornerHits >= 1 && plotW >= 18f && plotL >= 24f && hasLargeGapNearby(gx, gy, finalXs, finalYs) -> true
                     else -> false
                 }
 

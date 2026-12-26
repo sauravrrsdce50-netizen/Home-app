@@ -539,15 +539,17 @@ fun View3DScreen(
                 drawIntoCanvas { canvas ->
                     val fpPose = walkthroughPose
                     if (isWalkthroughPlaying && fpPose != null) {
-                        FirstPersonWalkthroughRenderer.renderFrame(
-                            canvas = canvas.nativeCanvas,
-                            width = size.width,
-                            height = size.height,
-                            project = project,
-                            pose = fpPose,
-                            fanAngleRad = effectiveFanRad,
-                            warmLighting = true
-                        )
+                        runCatching {
+                            FirstPersonWalkthroughRenderer.renderFrame(
+                                canvas = canvas.nativeCanvas,
+                                width = size.width,
+                                height = size.height,
+                                project = project,
+                                pose = fpPose,
+                                fanAngleRad = effectiveFanRad,
+                                warmLighting = true
+                            )
+                        }
                     } else {
                         render3DScene(
                             canvas = canvas.nativeCanvas,
@@ -624,21 +626,23 @@ fun View3DScreen(
                 }
             }
 
-            // Hint / Active Walkthrough Caption Overlay
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, if (walkthroughCaption != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline),
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(12.dp)
-            ) {
-                Text(
-                    text = walkthroughCaption ?: "${StudioOfficeInfo.NAME} • Drag orbit • Pinch zoom • Fans, LEDs & Furniture included",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (walkthroughCaption != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                )
+            // Hint overlay (hidden during eye-level walkthrough for clean uninterrupted view)
+            if (!isWalkthroughPlaying) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = "${StudioOfficeInfo.NAME} • Drag orbit • Pinch zoom • Fans, LEDs & Furniture included",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
             }
         }
     }

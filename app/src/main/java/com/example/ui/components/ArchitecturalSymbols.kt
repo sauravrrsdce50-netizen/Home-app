@@ -12,6 +12,7 @@ import com.example.model.ColumnMarkingPlan
 import com.example.model.HouseProject
 import com.example.model.RoomBlock
 import com.example.model.StudioOfficeInfo
+import com.example.model.WallTopologyEngine
 import kotlin.math.max
 import kotlin.math.min
 
@@ -33,15 +34,17 @@ object ArchitecturalSymbols {
         showDoorsWindows: Boolean,
         wallColorArgb: Int,
         wallFillArgb: Int,
-        accentArgb: Int
+        accentArgb: Int,
+        drawRoomWalls: Boolean = true
     ) {
         val left = ox + b.x * scale
         val top = oy + b.y * scale
         val bw = b.w * scale
         val bh = b.h * scale
         val openType = b.type == "parking" || b.type == "gate" || b.type == "passage" || b.type == "ots" || b.type == "column"
-        val wtPx = if (!openType && b.wallThickness > 0.05f) {
-            (b.wallThickness * scale).coerceIn(2f, min(bw, bh) * 0.22f)
+        val maxWtPx = min(bw, bh) * 0.22f
+        val wtPx = if (!openType && b.wallThickness > 0.05f && maxWtPx >= 2f) {
+            (b.wallThickness * scale).coerceIn(2f, maxWtPx)
         } else {
             0f
         }
@@ -54,35 +57,43 @@ object ArchitecturalSymbols {
         }
         canvas.drawRect(left, top, left + bw, top + bh, fillPaint)
 
-        // True double-line masonry walls scaled to exact wallThickness
-        if (wtPx >= 2f && bw > wtPx * 2.5f && bh > wtPx * 2.5f) {
-            val wallFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = wallFillArgb
-                style = Paint.Style.FILL
-            }
-            // Top, Bottom, Left, Right wall bands
-            canvas.drawRect(left, top, left + bw, top + wtPx, wallFill)
-            canvas.drawRect(left, top + bh - wtPx, left + bw, top + bh, wallFill)
-            canvas.drawRect(left, top + wtPx, left + wtPx, top + bh - wtPx, wallFill)
-            canvas.drawRect(left + bw - wtPx, top + wtPx, left + bw, top + bh - wtPx, wallFill)
+        if (drawRoomWalls) {
+            // Legacy per-room double-line walls
+            if (wtPx >= 2f && bw > wtPx * 2.5f && bh > wtPx * 2.5f) {
+                val wallFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = wallFillArgb
+                    style = Paint.Style.FILL
+                }
+                canvas.drawRect(left, top, left + bw, top + wtPx, wallFill)
+                canvas.drawRect(left, top + bh - wtPx, left + bw, top + bh, wallFill)
+                canvas.drawRect(left, top + wtPx, left + wtPx, top + bh - wtPx, wallFill)
+                canvas.drawRect(left + bw - wtPx, top + wtPx, left + bw, top + bh - wtPx, wallFill)
 
-            val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (isSelected) accentArgb else wallColorArgb
-                style = Paint.Style.STROKE
-                strokeWidth = if (isSelected) 3.2f else 1.5f
+                val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (isSelected) accentArgb else wallColorArgb
+                    style = Paint.Style.STROKE
+                    strokeWidth = if (isSelected) 3.2f else 1.5f
+                }
+                canvas.drawRect(left, top, left + bw, top + bh, edgePaint)
+                val innerStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (isSelected) accentArgb else wallColorArgb
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1.1f
+                }
+                canvas.drawRect(left + wtPx, top + wtPx, left + bw - wtPx, top + bh - wtPx, innerStroke)
+            } else {
+                val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (isSelected) accentArgb else wallColorArgb
+                    style = Paint.Style.STROKE
+                    strokeWidth = if (isSelected) 3.4f else 1.5f
+                }
+                canvas.drawRect(left, top, left + bw, top + bh, strokePaint)
             }
-            canvas.drawRect(left, top, left + bw, top + bh, edgePaint)
-            val innerStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (isSelected) accentArgb else wallColorArgb
-                style = Paint.Style.STROKE
-                strokeWidth = 1.1f
-            }
-            canvas.drawRect(left + wtPx, top + wtPx, left + bw - wtPx, top + bh - wtPx, innerStroke)
-        } else {
+        } else if (isSelected || openType) {
             val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (isSelected) accentArgb else wallColorArgb
+                color = if (isSelected) accentArgb else Color.argb(120, Color.red(wallColorArgb), Color.green(wallColorArgb), Color.blue(wallColorArgb))
                 style = Paint.Style.STROKE
-                strokeWidth = if (isSelected) 3.4f else 1.5f
+                strokeWidth = if (isSelected) 3.2f else 1.1f
             }
             canvas.drawRect(left, top, left + bw, top + bh, strokePaint)
         }
@@ -103,6 +114,98 @@ object ArchitecturalSymbols {
             if (b.window != BlockSide.NONE && b.type != "column") {
                 drawWindowSymbol(canvas, b, left, top, bw, bh, max(2f, wtPx), scale, dark, maskBg)
             }
+        }
+    }
+
+    /**
+     * Draws deduplicated canonical single-thickness masonry walls for a floor using [WallTopologyEngine].
+     * Adjacent common room walls are drawn ONCE at uniform `innerWallInches`, and perimeter walls
+     * sit flush inside the plot boundary at `outerWallInches` with clean door/window cutouts.
+     */
+    fun drawUniformWalls(
+        canvas: Canvas,
+        project: HouseProject,
+        floorIndex: Int,
+        ox: Float,
+        oy: Float,
+        scale: Float,
+        wallColorArgb: Int,
+        wallFillArgb: Int
+    ) {
+        val topology = WallTopologyEngine.build(project, floorIndex)
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = wallFillArgb
+            style = Paint.Style.FILL
+        }
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = wallColorArgb
+            style = Paint.Style.STROKE
+            strokeWidth = max(1.0f, scale * 0.055f)
+        }
+        for (wall in topology.walls) {
+            val solids = WallTopologyEngine.subtractOpenings(wall, topology.openings)
+            for ((s0, s1) in solids) {
+                val r = if (wall.horizontal) {
+                    RectF(
+                        ox + s0 * scale,
+                        oy + wall.bandStartFt * scale,
+                        ox + s1 * scale,
+                        oy + wall.bandEndFt * scale
+                    )
+                } else {
+                    RectF(
+                        ox + wall.bandStartFt * scale,
+                        oy + s0 * scale,
+                        ox + wall.bandEndFt * scale,
+                        oy + s1 * scale
+                    )
+                }
+                canvas.drawRect(r, fillPaint)
+                canvas.drawRect(r, strokePaint)
+            }
+        }
+    }
+
+    /**
+     * Draws door swing arcs and triple-line windows on top of deduplicated uniform walls.
+     */
+    fun drawBlockOpenings(
+        canvas: Canvas,
+        b: RoomBlock,
+        ox: Float,
+        oy: Float,
+        scale: Float,
+        dark: Boolean,
+        innerWallInches: Float,
+        outerWallInches: Float,
+        plotW: Float,
+        plotL: Float
+    ) {
+        val openType = b.type == "parking" || b.type == "gate" || b.type == "passage" || b.type == "ots" || b.type == "column"
+        if (openType && b.window == BlockSide.NONE) return
+        val left = ox + b.x * scale
+        val top = oy + b.y * scale
+        val bw = b.w * scale
+        val bh = b.h * scale
+        val maskBg = if (dark) Color.parseColor("#0A1F3D") else Color.parseColor("#F8FAFC")
+
+        fun wallThickPx(side: BlockSide): Float {
+            val isOuter = when (side) {
+                BlockSide.TOP -> b.y <= 0.45f
+                BlockSide.BOTTOM -> b.y + b.h >= plotL - 0.45f
+                BlockSide.LEFT -> b.x <= 0.45f
+                BlockSide.RIGHT -> b.x + b.w >= plotW - 0.45f
+                BlockSide.NONE -> false
+            }
+            val inches = if (isOuter) outerWallInches else innerWallInches
+            return max(2f, (inches / 12f) * scale)
+        }
+
+        if (b.door != BlockSide.NONE && !openType) {
+            drawDoorSymbol(canvas, b, left, top, bw, bh, wallThickPx(b.door), scale, dark, maskBg)
+        }
+        if (b.window != BlockSide.NONE && b.type != "column") {
+            drawWindowSymbol(canvas, b, left, top, bw, bh, wallThickPx(b.window), scale, dark, maskBg)
         }
     }
 
@@ -351,15 +454,19 @@ object ArchitecturalSymbols {
             textAlign = Paint.Align.LEFT
         }
 
+        val plotLeft = ox
+        val plotTop = oy
+        val plotRight = ox + plotW * scale
+        val plotBottom = oy + plotL * scale
+
         for (col in plan.columns) {
             val cw = max(5f, (col.widthIn / 12f) * scale)
             val ch = max(5f, (col.depthIn / 12f) * scale)
-            val cx = ox + col.x * scale
-            val cy = oy + col.y * scale
-            val left = cx - cw / 2f
-            val top = cy - ch / 2f
-            val right = cx + cw / 2f
-            val bottom = cy + ch / 2f
+            // Clamp every column strictly inside the plot boundary so perimeter columns sit flush inside!
+            val left = (ox + col.x * scale - cw / 2f).coerceIn(plotLeft, max(plotLeft, plotRight - cw))
+            val top = (oy + col.y * scale - ch / 2f).coerceIn(plotTop, max(plotTop, plotBottom - ch))
+            val right = left + cw
+            val bottom = top + ch
             canvas.drawRect(left, top, right, bottom, colFill)
             canvas.drawLine(left, top, right, bottom, hatchP)
             canvas.drawLine(right, top, left, bottom, hatchP)

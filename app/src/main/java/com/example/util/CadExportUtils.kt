@@ -318,12 +318,16 @@ object CadExportUtils {
             }
 
             val midF = (fixedStart + fixedEnd) / 2f
-            if (hasDoor && len > 2.2f) {
-                val openW = doorW.coerceIn(1.8f, len - 0.5f)
+            if (hasDoor && len > 2.4f) {
+                val maxOpen = max(1.6f, len - 0.5f)
+                val openW = doorW.coerceIn(min(1.8f, maxOpen), maxOpen)
                 val off = doorOffsetRatio.coerceIn(0.12f, 0.88f)
-                val o0 = (spanStart + (len - openW) * off).coerceIn(spanStart + 0.12f, spanEnd - openW - 0.12f)
-                val o1 = o0 + openW
-                val doorTop = min(yTop - 0.3f, yBot + doorH.coerceIn(5.5f, 9.0f))
+                val oMin = spanStart + 0.12f
+                val oMax = max(oMin, spanEnd - openW - 0.12f)
+                val o0 = (spanStart + (len - openW) * off).coerceIn(oMin, oMax)
+                val o1 = min(spanEnd - 0.04f, o0 + openW)
+                val dTopMax = max(yBot + 3.5f, yTop - 0.3f)
+                val doorTop = min(dTopMax, yBot + doorH.coerceIn(4.0f, 9.0f))
                 boxOnAxis(spanStart, o0, yBot, yTop)
                 boxOnAxis(o1, spanEnd, yBot, yTop)
                 boxOnAxis(o0, o1, doorTop, yTop)
@@ -367,8 +371,9 @@ object CadExportUtils {
                         }
                     }
                 }
-            } else if (hasWindow && len > 2.2f) {
-                val openW = winW.coerceIn(1.5f, len - 0.6f)
+            } else if (hasWindow && len > 2.25f) {
+                val maxOpen = max(1.3f, len - 0.6f)
+                val openW = winW.coerceIn(min(1.5f, maxOpen), maxOpen)
                 val o0 = spanStart + (len - openW) / 2f
                 val o1 = o0 + openW
                 val sillTop = min(yTop - 1.5f, yBot + 3.0f)
@@ -605,8 +610,9 @@ object CadExportUtils {
                         }
                     }
                     else -> {
-                        val wt = (if (b.wallThickness > 0.05f) b.wallThickness else project.innerWallInches / 12f)
-                            .coerceIn(0.25f, min(b.w, b.h) * 0.22f)
+                        val maxWt = max(0.08f, min(b.w, b.h) * 0.22f)
+                        val rawWt = if (b.wallThickness > 0.05f) b.wallThickness else project.innerWallInches / 12f
+                        val wt = rawWt.coerceIn(min(0.25f, maxWt), maxWt)
                         val dOn = project.showDoorsWindows
                         addWallSegment(
                             alongX = true, fixedStart = b.y, fixedEnd = b.y + wt,

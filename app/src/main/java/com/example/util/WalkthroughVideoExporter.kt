@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.media.Image
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
@@ -293,31 +294,91 @@ object WalkthroughVideoExporter {
 
     private data class EncoderSelection(val codecName: String?, val colorFormat: Int)
 
-    private fun selectAvcEncoder(): EncoderSelection {
-        val preferred = listOf(
+    private fun selectAvcEncoderCandidates(): List<EncoderSelection> {
+        val preferredFmts = listOf(
             MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible,
             MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar,
             MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar
         )
+        val hardware = mutableListOf<EncoderSelection>()
+        val software = mutableListOf<EncoderSelection>()
         runCatching {
             val list = MediaCodecList(MediaCodecList.REGULAR_CODECS)
-            // Prefer non-deprecated hardware or software AVC encoders supporting ByteBuffer YUV420
             for (info in list.codecInfos) {
                 if (!info.isEncoder) continue
                 if (info.supportedTypes.none { it.equals(MIME_TYPE, ignoreCase = true) }) continue
                 val caps = runCatching { info.getCapabilitiesForType(MIME_TYPE) }.getOrNull() ?: continue
-                for (fmt in preferred) {
-                    if (caps.colorFormats.contains(fmt)) {
-                        return EncoderSelection(info.name, fmt)
-                    }
+                val matchedFmt = preferredFmts.firstOrNull { caps.colorFormats.contains(it) } ?: continue
+                val sel = EncoderSelection(info.name, matchedFmt)
+                val lower = info.name.lowercase(Locale.US)
+                if (lower.startsWith("c2.android.") || lower.startsWith("omx.google.")) {
+                    software += sel
+                } else {
+                    hardware += sel
                 }
             }
         }
-        return EncoderSelection(null, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
+        // Prefer known-compatible software encoders first if hardware codec quirks arise, or try all found candidates
+        val out = (software + hardware).toMutableList()
+        if (out.isEmpty()) {
+            out += EncoderSelection(null, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+            out += EncoderSelection(null, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar)
+            out += EncoderSelection(null, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar)
+        }
+        return out
     }
 
     /**
-     * Converts ARGB pixels into YUV420 (NV12 Semi-Planar or I420 Planar) directly into [dst].
+     * Fills an encoder input [Image] directly honoring each plane's exact `rowStride` and `pixelStride`
+     * (works across NV12, NV21, I420, and padded COLOR_FormatYUV420Flexible buffers).
+     */
+    private fun fillYuvImageFromArgb(image: Image, argb: IntArray, width: Int, height: Int) {
+        val yPlane = image.planes[0]
+        val uPlane = image.planes[1]
+        val vPlane = image.planes[2]
+
+        val yBuf = yPlane.buffer
+        val uBuf = uPlane.buffer
+        val vBuf = vPlane.buffer
+
+        val yRowStride = yPlane.rowStride
+        val yPixelStride = yPlane.pixelStride
+        val uRowStride = uPlane.rowStride
+        val uPixelStride = uPlane.pixelStride
+        val vRowStride = vPlane.rowStride
+        val vPixelStride = vPlane.pixelStride
+
+        for (y in 0 until height) {
+            val srcRow = y * width
+            val yRowOffset = y * yRowStride
+            val uvRow = y shr 1
+            val uRowOffset = uvRow * uRowStride
+            val vRowOffset = uvRow * vRowStride
+            for (x in 0 until width) {
+                val c = argb[srcRow + x]
+                val r = (c shr 16) and 0xFF
+                val g = (c shr 8) and 0xFF
+                val b = c and 0xFF
+
+                val yy = (((66 * r + 129 * g + 25 * b + 128) shr 8) + 16).coerceIn(0, 255)
+                val yIdx = yRowOffset + x * yPixelStride
+                if (yIdx < yBuf.capacity()) yBuf.put(yIdx, yy.toByte())
+
+                if ((y and 1) == 0 && (x and 1) == 0) {
+                    val uvCol = x shr 1
+                    val u = (((-38 * r - 74 * g + 112 * b + 128) shr 8) + 128).coerceIn(0, 255)
+                    val v = (((112 * r - 94 * g - 18 * b + 128) shr 8) + 128).coerceIn(0, 255)
+                    val uIdx = uRowOffset + uvCol * uPixelStride
+                    val vIdx = vRowOffset + uvCol * vPixelStride
+                    if (uIdx < uBuf.capacity()) uBuf.put(uIdx, u.toByte())
+                    if (vIdx < vBuf.capacity()) vBuf.put(vIdx, v.toByte())
+                }
+            }
+        }
+    }
+
+    /**
+     * Fallback ByteBuffer packer when `getInputImage` is unavailable on legacy encoders.
      */
     private fun encodeArgbToYuv420(
         argb: IntArray,
@@ -327,9 +388,10 @@ object WalkthroughVideoExporter {
         stride: Int,
         sliceHeight: Int,
         semiPlanar: Boolean
-    ) {
+    ): Int {
         dst.clear()
-        val buf = ByteArray(max(dst.capacity(), stride * sliceHeight * 3 / 2))
+        val required = stride * sliceHeight * 3 / 2
+        val buf = ByteArray(max(dst.capacity(), required))
         val ySize = stride * sliceHeight
         val chromaRowStride = if (semiPlanar) stride else stride / 2
         val uOffset = ySize
@@ -363,9 +425,10 @@ object WalkthroughVideoExporter {
                 }
             }
         }
-        val bytesToPut = min(dst.capacity(), buf.size)
+        val bytesToPut = min(dst.capacity(), min(required, buf.size))
         dst.put(buf, 0, bytesToPut)
         dst.flip()
+        return bytesToPut
     }
 
     suspend fun exportToUri(
@@ -388,198 +451,222 @@ object WalkthroughVideoExporter {
         val frameCanvas = Canvas(frameBitmap)
         val argbPixels = IntArray(VIDEO_WIDTH * VIDEO_HEIGHT)
 
-        var encoder: MediaCodec? = null
-        var muxer: MediaMuxer? = null
-        var muxerStarted = false
+        var lastError: Throwable? = null
+        val candidates = selectAvcEncoderCandidates()
 
         try {
-            val selection = selectAvcEncoder()
-            val format = MediaFormat.createVideoFormat(MIME_TYPE, VIDEO_WIDTH, VIDEO_HEIGHT).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, selection.colorFormat)
-                setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE)
-                setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL)
-            }
-
-            encoder = if (selection.codecName != null) {
-                MediaCodec.createByCodecName(selection.codecName)
-            } else {
-                MediaCodec.createEncoderByType(MIME_TYPE)
-            }
-            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            encoder.start()
-
-            val inFmt = runCatching { encoder.inputFormat }.getOrNull()
-            val actualColorFmt = inFmt?.takeIf { it.containsKey(MediaFormat.KEY_COLOR_FORMAT) }
-                ?.getInteger(MediaFormat.KEY_COLOR_FORMAT) ?: selection.colorFormat
-            val stride = inFmt?.takeIf { it.containsKey(MediaFormat.KEY_STRIDE) }
-                ?.getInteger(MediaFormat.KEY_STRIDE)?.coerceAtLeast(VIDEO_WIDTH) ?: VIDEO_WIDTH
-            val sliceHeight = inFmt?.takeIf { it.containsKey(MediaFormat.KEY_SLICE_HEIGHT) }
-                ?.getInteger(MediaFormat.KEY_SLICE_HEIGHT)?.coerceAtLeast(VIDEO_HEIGHT) ?: VIDEO_HEIGHT
-            val semiPlanar = actualColorFmt != MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar
-
-            muxer = MediaMuxer(tempFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            val bufferInfo = MediaCodec.BufferInfo()
-            var trackIndex = -1
-            var lastPtsUs = -1L
-            var sawOutputEos = false
-
-            fun drainOutput(waitForEos: Boolean) {
-                val enc = encoder ?: return
-                val mux = muxer ?: return
-                var idleRetries = 0
-                while (!sawOutputEos) {
-                    val outIdx = enc.dequeueOutputBuffer(bufferInfo, if (waitForEos) 15_000L else 5_000L)
-                    when {
-                        outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
-                            if (!waitForEos) break
-                            idleRetries++
-                            if (idleRetries > 120) break
-                        }
-                        outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                            if (!muxerStarted) {
-                                trackIndex = mux.addTrack(enc.outputFormat)
-                                mux.start()
-                                muxerStarted = true
-                            }
-                        }
-                        outIdx >= 0 -> {
-                            idleRetries = 0
-                            val outBuf = enc.getOutputBuffer(outIdx)
-                            if (outBuf != null) {
-                                if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
-                                    bufferInfo.size = 0
-                                }
-                                if (bufferInfo.size > 0 && muxerStarted) {
-                                    if (bufferInfo.presentationTimeUs <= lastPtsUs) {
-                                        bufferInfo.presentationTimeUs = lastPtsUs + (1_000_000L / fps)
-                                    }
-                                    lastPtsUs = bufferInfo.presentationTimeUs
-                                    outBuf.position(bufferInfo.offset)
-                                    outBuf.limit(bufferInfo.offset + bufferInfo.size)
-                                    mux.writeSampleData(trackIndex, outBuf, bufferInfo)
-                                }
-                            }
-                            val isEos = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
-                            enc.releaseOutputBuffer(outIdx, false)
-                            if (isEos) {
-                                sawOutputEos = true
-                                break
-                            }
-                        }
+            for (selection in candidates) {
+                var encoder: MediaCodec? = null
+                var muxer: MediaMuxer? = null
+                var muxerStarted = false
+                try {
+                    runCatching { tempFile.delete() }
+                    val format = MediaFormat.createVideoFormat(MIME_TYPE, VIDEO_WIDTH, VIDEO_HEIGHT).apply {
+                        setInteger(MediaFormat.KEY_COLOR_FORMAT, selection.colorFormat)
+                        setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE)
+                        setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+                        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, I_FRAME_INTERVAL)
                     }
-                }
-            }
 
-            for (frameIdx in 0 until totalFrames) {
-                coroutineContext.ensureActive()
-                val ptsUs = frameIdx.toLong() * 1_000_000L / fps
-                val statusLabel: String = when {
-                    frameIdx < introFrames -> {
-                        val fade = (frameIdx.toFloat() / (fps * 0.7f)).coerceIn(0f, 1f)
-                        drawCleanTitleCard(frameCanvas, VIDEO_WIDTH.toFloat(), VIDEO_HEIGHT.toFloat(), project, logo, isOutro = false, fadeAlpha = fade)
-                        "Intro"
-                    }
-                    frameIdx >= introFrames + bodyFrames -> {
-                        val outIdx = frameIdx - (introFrames + bodyFrames)
-                        val fade = (outIdx.toFloat() / (fps * 0.5f)).coerceIn(0f, 1f)
-                        drawCleanTitleCard(frameCanvas, VIDEO_WIDTH.toFloat(), VIDEO_HEIGHT.toFloat(), project, logo, isOutro = true, fadeAlpha = fade)
-                        "Closing"
-                    }
-                    else -> {
-                        val bodyT = ((frameIdx - introFrames).toFloat() / (bodyFrames - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
-                        val pose = sampleEyeLevelPose(path, bodyT)
-                        val fanRad = ((frameIdx * 0.42f) % (2f * PI.toFloat()))
-                        // Pure eye-level walkthrough: NO dimensions, NO floating labels, NO key-plan!
-                        FirstPersonWalkthroughRenderer.renderFrame(
-                            canvas = frameCanvas,
-                            width = VIDEO_WIDTH.toFloat(),
-                            height = VIDEO_HEIGHT.toFloat(),
-                            project = project,
-                            pose = pose,
-                            fanAngleRad = fanRad,
-                            warmLighting = true
-                        )
-                        pose.roomLabel
-                    }
-                }
-
-                frameBitmap.getPixels(argbPixels, 0, VIDEO_WIDTH, 0, 0, VIDEO_WIDTH, VIDEO_HEIGHT)
-
-                // Feed ByteBuffer into encoder with reliable retry loop
-                var inputQueued = false
-                var attempts = 0
-                while (!inputQueued && attempts < 200) {
-                    val inIdx = encoder.dequeueInputBuffer(10_000L)
-                    if (inIdx >= 0) {
-                        val inBuf = encoder.getInputBuffer(inIdx)
-                        if (inBuf != null) {
-                            encodeArgbToYuv420(argbPixels, inBuf, VIDEO_WIDTH, VIDEO_HEIGHT, stride, sliceHeight, semiPlanar)
-                            encoder.queueInputBuffer(inIdx, 0, inBuf.limit(), ptsUs, 0)
-                            inputQueued = true
-                        }
+                    encoder = if (selection.codecName != null) {
+                        MediaCodec.createByCodecName(selection.codecName)
                     } else {
-                        drainOutput(waitForEos = false)
-                        attempts++
+                        MediaCodec.createEncoderByType(MIME_TYPE)
                     }
+                    encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                    encoder.start()
+
+                    val inFmt = runCatching { encoder.inputFormat }.getOrNull()
+                    val actualColorFmt = inFmt?.takeIf { it.containsKey(MediaFormat.KEY_COLOR_FORMAT) }
+                        ?.getInteger(MediaFormat.KEY_COLOR_FORMAT) ?: selection.colorFormat
+                    val stride = inFmt?.takeIf { it.containsKey(MediaFormat.KEY_STRIDE) }
+                        ?.getInteger(MediaFormat.KEY_STRIDE)?.coerceAtLeast(VIDEO_WIDTH) ?: VIDEO_WIDTH
+                    val sliceHeight = inFmt?.takeIf { it.containsKey(MediaFormat.KEY_SLICE_HEIGHT) }
+                        ?.getInteger(MediaFormat.KEY_SLICE_HEIGHT)?.coerceAtLeast(VIDEO_HEIGHT) ?: VIDEO_HEIGHT
+                    val semiPlanar = actualColorFmt != MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar
+                    val expectedByteSize = VIDEO_WIDTH * VIDEO_HEIGHT * 3 / 2
+
+                    muxer = MediaMuxer(tempFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+                    val bufferInfo = MediaCodec.BufferInfo()
+                    var trackIndex = -1
+                    var lastPtsUs = -1L
+                    var sawOutputEos = false
+
+                    fun drainOutput(waitForEos: Boolean) {
+                        val enc = encoder ?: return
+                        val mux = muxer ?: return
+                        var idleRetries = 0
+                        while (!sawOutputEos) {
+                            val outIdx = enc.dequeueOutputBuffer(bufferInfo, if (waitForEos) 15_000L else 4_000L)
+                            when {
+                                outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                                    if (!waitForEos) break
+                                    idleRetries++
+                                    if (idleRetries > 150) break
+                                }
+                                outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                                    if (!muxerStarted) {
+                                        trackIndex = mux.addTrack(enc.outputFormat)
+                                        mux.start()
+                                        muxerStarted = true
+                                    }
+                                }
+                                outIdx >= 0 -> {
+                                    idleRetries = 0
+                                    val outBuf = enc.getOutputBuffer(outIdx)
+                                    if (outBuf != null) {
+                                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                                            bufferInfo.size = 0
+                                        }
+                                        if (bufferInfo.size > 0 && muxerStarted) {
+                                            if (bufferInfo.presentationTimeUs <= lastPtsUs) {
+                                                bufferInfo.presentationTimeUs = lastPtsUs + (1_000_000L / fps)
+                                            }
+                                            lastPtsUs = bufferInfo.presentationTimeUs
+                                            outBuf.position(bufferInfo.offset)
+                                            outBuf.limit(bufferInfo.offset + bufferInfo.size)
+                                            mux.writeSampleData(trackIndex, outBuf, bufferInfo)
+                                        }
+                                    }
+                                    val isEos = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                                    enc.releaseOutputBuffer(outIdx, false)
+                                    if (isEos) {
+                                        sawOutputEos = true
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    for (frameIdx in 0 until totalFrames) {
+                        coroutineContext.ensureActive()
+                        val ptsUs = frameIdx.toLong() * 1_000_000L / fps
+                        val statusLabel: String = when {
+                            frameIdx < introFrames -> {
+                                val fade = (frameIdx.toFloat() / (fps * 0.7f)).coerceIn(0f, 1f)
+                                drawCleanTitleCard(frameCanvas, VIDEO_WIDTH.toFloat(), VIDEO_HEIGHT.toFloat(), project, logo, isOutro = false, fadeAlpha = fade)
+                                "Intro"
+                            }
+                            frameIdx >= introFrames + bodyFrames -> {
+                                val outIdx = frameIdx - (introFrames + bodyFrames)
+                                val fade = (outIdx.toFloat() / (fps * 0.5f)).coerceIn(0f, 1f)
+                                drawCleanTitleCard(frameCanvas, VIDEO_WIDTH.toFloat(), VIDEO_HEIGHT.toFloat(), project, logo, isOutro = true, fadeAlpha = fade)
+                                "Closing"
+                            }
+                            else -> {
+                                val bodyT = ((frameIdx - introFrames).toFloat() / (bodyFrames - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val pose = sampleEyeLevelPose(path, bodyT)
+                                val fanRad = ((frameIdx * 0.42f) % (2f * PI.toFloat()))
+                                runCatching {
+                                    FirstPersonWalkthroughRenderer.renderFrame(
+                                        canvas = frameCanvas,
+                                        width = VIDEO_WIDTH.toFloat(),
+                                        height = VIDEO_HEIGHT.toFloat(),
+                                        project = project,
+                                        pose = pose,
+                                        fanAngleRad = fanRad,
+                                        warmLighting = true
+                                    )
+                                }
+                                pose.roomLabel
+                            }
+                        }
+
+                        frameBitmap.getPixels(argbPixels, 0, VIDEO_WIDTH, 0, 0, VIDEO_WIDTH, VIDEO_HEIGHT)
+
+                        var inputQueued = false
+                        var attempts = 0
+                        while (!inputQueued && attempts < 200) {
+                            val inIdx = encoder.dequeueInputBuffer(10_000L)
+                            if (inIdx >= 0) {
+                                val inputImage = runCatching { encoder.getInputImage(inIdx) }.getOrNull()
+                                if (inputImage != null) {
+                                    fillYuvImageFromArgb(inputImage, argbPixels, VIDEO_WIDTH, VIDEO_HEIGHT)
+                                    val bufCap = runCatching { encoder.getInputBuffer(inIdx)?.capacity() }.getOrNull() ?: expectedByteSize
+                                    encoder.queueInputBuffer(inIdx, 0, max(0, bufCap), ptsUs, 0)
+                                    inputQueued = true
+                                } else {
+                                    val inBuf = encoder.getInputBuffer(inIdx)
+                                    if (inBuf != null) {
+                                        val written = encodeArgbToYuv420(argbPixels, inBuf, VIDEO_WIDTH, VIDEO_HEIGHT, stride, sliceHeight, semiPlanar)
+                                        encoder.queueInputBuffer(inIdx, 0, written, ptsUs, 0)
+                                        inputQueued = true
+                                    }
+                                }
+                            } else {
+                                drainOutput(waitForEos = false)
+                                attempts++
+                            }
+                        }
+                        drainOutput(waitForEos = false)
+
+                        if (frameIdx % 4 == 0 || frameIdx == totalFrames - 1) {
+                            val clock = "${formatClock(frameIdx / fps)} / ${formatClock(duration.seconds)}"
+                            withContext(Dispatchers.Main.immediate) {
+                                onProgress((frameIdx + 1).toFloat() / totalFrames, "$clock • $statusLabel")
+                            }
+                        }
+                    }
+
+                    var eosSent = false
+                    var eosTries = 0
+                    while (!eosSent && eosTries < 120) {
+                        val inIdx = encoder.dequeueInputBuffer(10_000L)
+                        if (inIdx >= 0) {
+                            val endPts = totalFrames.toLong() * 1_000_000L / fps
+                            encoder.queueInputBuffer(inIdx, 0, 0, endPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            eosSent = true
+                        } else {
+                            drainOutput(waitForEos = false)
+                            eosTries++
+                        }
+                    }
+                    drainOutput(waitForEos = true)
+
+                    if (!muxerStarted) {
+                        error("Encoder ${selection.codecName ?: "default"} produced no output stream.")
+                    }
+                    muxer.stop()
+                    muxer.release(); muxer = null; muxerStarted = false
+                    encoder.stop(); encoder.release(); encoder = null
+
+                    if (!tempFile.exists() || tempFile.length() < 10_000L) {
+                        error("Exported video file was empty (${tempFile.length()} bytes).")
+                    }
+
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openOutputStream(outputUri)?.use { out ->
+                            tempFile.inputStream().use { input -> input.copyTo(out) }
+                        } ?: error("Unable to open output stream for MP4")
+                    }
+
+                    val sizeMb = tempFile.length() / (1024f * 1024f)
+                    return@withContext Result.success(
+                        String.format(
+                            Locale.US,
+                            "Saved %s eye-level walkthrough MP4 (%.1f MB, %d rooms)",
+                            duration.label, sizeMb, path.roomCount
+                        )
+                    )
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    lastError = e
+                } finally {
+                    runCatching { if (muxerStarted) muxer?.stop() }
+                    runCatching { muxer?.release() }
+                    runCatching { encoder?.stop() }
+                    runCatching { encoder?.release() }
                 }
-                drainOutput(waitForEos = false)
-
-                if (frameIdx % 4 == 0 || frameIdx == totalFrames - 1) {
-                    val clock = "${formatClock(frameIdx / fps)} / ${formatClock(duration.seconds)}"
-                    onProgress((frameIdx + 1).toFloat() / totalFrames, "$clock • $statusLabel")
-                }
             }
-
-            // Signal End-of-Stream properly on ByteBuffer input
-            var eosSent = false
-            var eosTries = 0
-            while (!eosSent && eosTries < 100) {
-                val inIdx = encoder.dequeueInputBuffer(10_000L)
-                if (inIdx >= 0) {
-                    val endPts = totalFrames.toLong() * 1_000_000L / fps
-                    encoder.queueInputBuffer(inIdx, 0, 0, endPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                    eosSent = true
-                } else {
-                    drainOutput(waitForEos = false)
-                    eosTries++
-                }
-            }
-            drainOutput(waitForEos = true)
-
-            if (!muxerStarted) {
-                error("Encoder produced no output stream on this device.")
-            }
-            muxer.stop()
-            muxer.release(); muxer = null
-            encoder.stop(); encoder.release(); encoder = null
-
-            if (!tempFile.exists() || tempFile.length() < 10_000L) {
-                error("Exported video file was empty or too small (${tempFile.length()} bytes).")
-            }
-
-            withContext(Dispatchers.IO) {
-                context.contentResolver.openOutputStream(outputUri)?.use { out ->
-                    tempFile.inputStream().use { input -> input.copyTo(out) }
-                } ?: error("Unable to open output stream for MP4")
-            }
-
-            val sizeMb = tempFile.length() / (1024f * 1024f)
-            Result.success(
-                String.format(
-                    Locale.US,
-                    "Saved %s eye-level walkthrough MP4 (%.1f MB, %d rooms)",
-                    duration.label, sizeMb, path.roomCount
-                )
-            )
+            Result.failure(lastError ?: IllegalStateException("No working H.264 encoder available on this device."))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         } finally {
             runCatching { frameBitmap.recycle() }
-            runCatching { if (muxerStarted) muxer?.stop() }
-            runCatching { muxer?.release() }
-            runCatching { encoder?.stop() }
-            runCatching { encoder?.release() }
             runCatching { tempFile.delete() }
         }
     }
