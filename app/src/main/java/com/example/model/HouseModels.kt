@@ -128,7 +128,9 @@ data class RoomBlock(
     val doorOffsetRatio: Float = 0.5f,
     val doorHeightFt: Float = 7.0f,
     val doorType: String = "single", // "single", "double", "sliding", "arch"
-    val doorSwingIn: Boolean = true
+    val doorSwingIn: Boolean = true,
+    val doorMirrored: Boolean = false,
+    val stairType: String = "straight" // "straight" (1-way) or "two_way" (2-way dog-legged)
 ) {
     val color: Color get() = Color(colorHex)
     val areaSqFt: Float get() = w * h

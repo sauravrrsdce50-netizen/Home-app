@@ -25,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Lock
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material.icons.filled.ViewStream
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,6 +49,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -96,7 +100,7 @@ fun PlotAndBlocksSheet(
     onSetColumnSize: (Float, Float) -> Unit = { _, _ -> },
     onAutoPlaceColumns: () -> Unit = {},
     onAddCustomColumn: () -> Unit = {},
-    onUpdateCustomColumn: (String, Float, Float) -> Unit = { _, _, _ -> },
+    onUpdateCustomColumn: (String, Float, Float, Float?, Float?) -> Unit = { _, _, _, _, _ -> },
     onDeleteCustomColumn: (String) -> Unit = {},
     onUpdateOfficeInfo: (String, String) -> Unit = { _, _ -> }
 ) {
@@ -118,6 +122,7 @@ fun PlotAndBlocksSheet(
     var officeAddrText by remember(project.officeAddress) { mutableStateOf(project.officeAddress) }
     var officeMobText by remember(project.officeMobile) { mutableStateOf(project.officeMobile) }
     val resolvedCols = remember(project) { ColumnLayoutEngine.resolve(project) }
+    var editingColumn by remember { mutableStateOf<com.example.model.CustomColumn?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -390,57 +395,161 @@ fun PlotAndBlocksSheet(
                     Text("Add Col", maxLines = 1)
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                resolvedCols.columns.take(16).forEach { col ->
-                    Row(
+            Text(
+                text = "Tip: Drag any column directly on the 2D plan when Cols is ON, or edit each column below.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                resolvedCols.columns.forEach { col ->
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = "${col.label} (${String.format(java.util.Locale.US, "%.1f',%.1f'", col.x, col.y)})",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Surface(
-                            onClick = { onUpdateCustomColumn(col.id, col.x - 0.5f, col.y) },
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.minimumInteractiveComponentSize()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Text("X-", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
+                            Text(
+                                text = "${col.label}  (${String.format(java.util.Locale.US, "%.1f',%.1f'", col.x, col.y)}) • ${col.widthIn.toInt()}\"×${col.depthIn.toInt()}\"",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Surface(
+                                onClick = { editingColumn = col },
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.minimumInteractiveComponentSize().testTag("edit_col_${col.label.lowercase()}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = "Edit ${col.label}", modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                                    Text("Edit", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                }
+                            }
+                            Surface(
+                                onClick = { onDeleteCustomColumn(col.id) },
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.errorContainer,
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete ${col.label}", modifier = Modifier.size(16.dp).padding(2.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
+                            }
                         }
-                        Surface(
-                            onClick = { onUpdateCustomColumn(col.id, col.x + 0.5f, col.y) },
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.minimumInteractiveComponentSize()
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text("X+", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
-                        }
-                        Surface(
-                            onClick = { onUpdateCustomColumn(col.id, col.x, col.y + 0.5f) },
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Text("Y+", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
-                        }
-                        Surface(
-                            onClick = { onDeleteCustomColumn(col.id) },
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            modifier = Modifier.minimumInteractiveComponentSize()
-                        ) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete ${col.label}", modifier = Modifier.size(16.dp).padding(2.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
+                            listOf(
+                                "X-" to { onUpdateCustomColumn(col.id, col.x - 0.5f, col.y, null, null) },
+                                "X+" to { onUpdateCustomColumn(col.id, col.x + 0.5f, col.y, null, null) },
+                                "Y-" to { onUpdateCustomColumn(col.id, col.x, col.y - 0.5f, null, null) },
+                                "Y+" to { onUpdateCustomColumn(col.id, col.x, col.y + 0.5f, null, null) },
+                                "W-" to { onUpdateCustomColumn(col.id, col.x, col.y, col.widthIn - 1f, null) },
+                                "W+" to { onUpdateCustomColumn(col.id, col.x, col.y, col.widthIn + 1f, null) },
+                                "D-" to { onUpdateCustomColumn(col.id, col.x, col.y, null, col.depthIn - 1f) },
+                                "D+" to { onUpdateCustomColumn(col.id, col.x, col.y, null, col.depthIn + 1f) }
+                            ).forEach { (lbl, action) ->
+                                Surface(
+                                    onClick = action,
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Text(lbl, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
+                                }
+                            }
                         }
                     }
                 }
+            }
+
+            editingColumn?.let { col ->
+                var cxText by remember(col.id) { mutableStateOf(String.format(java.util.Locale.US, "%.2f", col.x).trimEnd('0').trimEnd('.')) }
+                var cyText by remember(col.id) { mutableStateOf(String.format(java.util.Locale.US, "%.2f", col.y).trimEnd('0').trimEnd('.')) }
+                var cwText by remember(col.id) { mutableStateOf(col.widthIn.toInt().toString()) }
+                var cdText by remember(col.id) { mutableStateOf(col.depthIn.toInt().toString()) }
+                AlertDialog(
+                    onDismissRequest = { editingColumn = null },
+                    title = { Text("Edit Column ${col.label}") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = cxText,
+                                    onValueChange = { cxText = it },
+                                    label = { Text("X (ft)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = cyText,
+                                    onValueChange = { cyText = it },
+                                    label = { Text("Y (ft)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = cwText,
+                                    onValueChange = { cwText = it },
+                                    label = { Text("Width (in)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = cdText,
+                                    onValueChange = { cdText = it },
+                                    label = { Text("Depth (in)") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(9f to 9f, 9f to 12f, 9f to 15f, 12f to 12f, 12f to 15f, 12f to 18f).forEach { (w, d) ->
+                                    FilterChip(
+                                        selected = cwText.toFloatOrNull() == w && cdText.toFloatOrNull() == d,
+                                        onClick = {
+                                            cwText = w.toInt().toString()
+                                            cdText = d.toInt().toString()
+                                        },
+                                        label = { Text("${w.toInt()}×${d.toInt()}\"") }
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = {
+                            val nx = cxText.toFloatOrNull() ?: col.x
+                            val ny = cyText.toFloatOrNull() ?: col.y
+                            val nw = cwText.toFloatOrNull() ?: col.widthIn
+                            val nd = cdText.toFloatOrNull() ?: col.depthIn
+                            onUpdateCustomColumn(col.id, nx, ny, nw, nd)
+                            editingColumn = null
+                        }) {
+                            Text("Apply")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { editingColumn = null }) { Text("Cancel") }
+                    }
+                )
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)
@@ -902,17 +1011,17 @@ fun BlockInspectorSheet(
                         modifier = Modifier.fillMaxWidth().testTag("inspector_door_offset_slider")
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(0.18f to "Left", 0.50f to "Center", 0.82f to "Right").forEach { (r, lbl) ->
+                        listOf(0.12f to "Touch Start", 0.50f to "Center", 0.88f to "Touch End").forEach { (r, lbl) ->
                             FilterChip(
                                 selected = kotlin.math.abs(selectedBlock.doorOffsetRatio - r) < 0.08f,
                                 onClick = { onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(doorOffsetRatio = r) } },
-                                label = { Text(lbl) },
+                                label = { Text(lbl, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
                     }
 
-                    Text("Door Type & Swing", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Door Type, Swing & Mirror (Open Against Wall)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("single" to "Single", "double" to "Double", "sliding" to "Sliding", "arch" to "Arch").forEach { (key, lbl) ->
                             FilterChip(
@@ -926,6 +1035,27 @@ fun BlockInspectorSheet(
                             onClick = { onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(doorSwingIn = !b.doorSwingIn) } },
                             label = { Text(if (selectedBlock.doorSwingIn) "Swing In" else "Swing Out") }
                         )
+                        FilterChip(
+                            selected = selectedBlock.doorMirrored,
+                            onClick = { onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(doorMirrored = !b.doorMirrored) } },
+                            leadingIcon = { Icon(Icons.Default.Flip, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            label = { Text(if (selectedBlock.doorMirrored) "Mirrored (Wall)" else "Mirror Door") },
+                            modifier = Modifier.testTag("inspector_door_mirror_chip")
+                        )
+                    }
+                }
+
+                if (selectedBlock.type == "stair") {
+                    Text("Staircase Type (1-Way / 2-Way Dog-Legged)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("straight" to "1-Way (Straight)", "two_way" to "2-Way (Dog-Legged)").forEach { (key, lbl) ->
+                            FilterChip(
+                                selected = selectedBlock.stairType.equals(key, ignoreCase = true),
+                                onClick = { onUpdateBlock(selectedBlock.id) { b, _ -> b.copy(stairType = key) } },
+                                label = { Text(lbl, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                modifier = Modifier.weight(1f).testTag("inspector_stair_$key")
+                            )
+                        }
                     }
                 }
 

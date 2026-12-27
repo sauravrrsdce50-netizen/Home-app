@@ -315,6 +315,25 @@ fun View3DScreen(
                     }
 
                     FilterChip(
+                        selected = viewMode == ViewMode3D.CUTAWAY && pitch > 1.2f && !isWalkthroughPlaying,
+                        onClick = {
+                            isWalkthroughPlaying = false
+                            viewMode = ViewMode3D.CUTAWAY
+                            if (uiState.sketchMode3d) viewModel.toggleSketchMode3d()
+                            pitch = 1.38f
+                            yaw = 0f
+                            zoom = 1.05f
+                            focusX = 0f
+                            focusZ = 0f
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text("Top 3D") },
+                        modifier = Modifier.testTag("view3d_top_chip")
+                    )
+
+                    FilterChip(
                         selected = dusk && viewMode != ViewMode3D.SKETCH,
                         onClick = { viewModel.toggleLighting3D() },
                         leadingIcon = {
@@ -932,11 +951,17 @@ internal fun render3DScene(
                             // Nightstand lamps
                             addBox(cx - bw * 0.62f, yFloor + 1.8f, cz - bl * 0.34f, 0.5f, 0.6f, 0.5f, ledWarm, null, glow = true)
                             addBox(cx + bw * 0.62f, yFloor + 1.8f, cz - bl * 0.34f, 0.5f, 0.6f, 0.5f, ledWarm, null, glow = true)
+                            // Wardrobe / Almira & Study table
+                            if (b.w > 6f && b.h > 6f) {
+                                addBox(cx + b.w * 0.36f, yFloor + 2.4f, cz + b.h * 0.16f, 1.5f, 4.6f, b.h * 0.36f, woodCol, edgeStroke)
+                                addBox(cx - b.w * 0.36f, yFloor + 1.2f, cz + b.h * 0.22f, 1.5f, 2.3f, 2.4f, woodDark, edgeStroke)
+                            }
                         }
                         "living" -> {
                             addBox(cx - b.w * 0.1f, yFloor + 0.8f, cz - b.h * 0.24f, b.w * 0.62f, 1.5f, 2.2f, sofaCol, edgeStroke)
                             addBox(cx, yFloor + 0.65f, cz + 0.6f, b.w * 0.34f, 1.1f, 2.0f, woodCol, edgeStroke)
                             addBox(cx + b.w * 0.36f, yFloor + 2.2f, cz, 0.35f, 2.2f, b.h * 0.38f, android.graphics.Color.parseColor("#0F172A"), null)
+                            addBox(cx + b.w * 0.36f, yFloor + 2.4f, cz + b.h * 0.28f, 1.1f, 4.4f, 2.0f, woodCol, edgeStroke)
                         }
                         "dining" -> {
                             addBox(cx, yFloor + 2.3f, cz, b.w * 0.52f, 0.25f, b.h * 0.36f, woodCol, edgeStroke)
@@ -950,6 +975,7 @@ internal fun render3DScene(
                             addBox(cx, yFloor + 1.4f, cz - b.h / 2f + cd / 2f + 0.2f, b.w - 0.6f, 2.7f, cd, woodCol, edgeStroke)
                             addBox(cx, yFloor + 2.85f, cz - b.h / 2f + cd / 2f + 0.2f, b.w - 0.6f, 0.2f, cd + 0.1f, graniteCol, edgeStroke)
                             addBox(cx, yFloor + 5.2f, cz - b.h / 2f + cd / 2f + 0.2f, 1.8f, 0.6f, 1.2f, android.graphics.Color.parseColor("#CBD5E1"), edgeStroke)
+                            addBox(cx + b.w * 0.34f, yFloor + 2.4f, cz + b.h * 0.28f, 1.6f, 4.6f, 1.6f, android.graphics.Color.parseColor("#E2E8F0"), edgeStroke)
                         }
                         "bath" -> {
                             addBox(cx + b.w * 0.25f, yFloor + 0.8f, cz - b.h * 0.22f, 1.2f, 1.4f, 1.8f, ceramicCol, edgeStroke)
@@ -958,6 +984,7 @@ internal fun render3DScene(
                         "office" -> {
                             addBox(cx, yFloor + 1.3f, cz - 0.6f, b.w * 0.52f, 2.4f, 1.8f, woodCol, edgeStroke)
                             addBox(cx, yFloor + 3.0f, cz - 0.8f, 1.6f, 1.1f, 0.18f, android.graphics.Color.parseColor("#0F172A"), null)
+                            addBox(cx + b.w * 0.34f, yFloor + 2.4f, cz + b.h * 0.1f, 1.2f, 4.6f, b.h * 0.38f, woodDark, edgeStroke)
                         }
                     }
 

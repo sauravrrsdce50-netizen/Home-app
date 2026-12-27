@@ -76,6 +76,8 @@ object ProjectSerializer {
                 obj.put("doorH", b.doorHeightFt.toDouble())
                 obj.put("doorType", b.doorType)
                 obj.put("doorIn", b.doorSwingIn)
+                obj.put("doorMir", b.doorMirrored)
+                obj.put("stairType", b.stairType)
                 floorArr.put(obj)
             }
             floorsArray.put(floorArr)
@@ -138,7 +140,9 @@ object ProjectSerializer {
                                 doorOffsetRatio = obj.optDouble("doorOff", 0.5).toFloat().coerceIn(0.12f, 0.88f),
                                 doorHeightFt = obj.optDouble("doorH", 7.0).toFloat().coerceIn(6.0f, 8.5f),
                                 doorType = obj.optString("doorType", "single").ifBlank { "single" },
-                                doorSwingIn = obj.optBoolean("doorIn", true)
+                                doorSwingIn = obj.optBoolean("doorIn", true),
+                                doorMirrored = obj.optBoolean("doorMir", false),
+                                stairType = obj.optString("stairType", "straight").ifBlank { "straight" }
                             )
                         )
                     }

@@ -256,6 +256,14 @@ object CompleteDrawingsPdfExporter {
                     plotW = project.plotW, plotL = project.plotL
                 )
             }
+            if (b.type == "stair") {
+                ArchitecturalSymbols.drawStairPlanDetails(
+                    canvas = c, b = b,
+                    left = ox + b.x * scale, top = oy + b.y * scale,
+                    bw = b.w * scale, bh = b.h * scale, scale = scale,
+                    wallColorArgb = wallColor, accentArgb = amber
+                )
+            }
             if (b.type != "column") {
                 val lx = ox + (b.x + b.w / 2f) * scale
                 val ly = oy + (b.y + b.h / 2f) * scale
@@ -367,6 +375,14 @@ object CompleteDrawingsPdfExporter {
                     canvas = c, b = b, ox = ox, oy = oy, scale = scale, dark = false,
                     innerWallInches = project.innerWallInches, outerWallInches = project.outerWallInches,
                     plotW = project.plotW, plotL = project.plotL
+                )
+            }
+            if (b.type == "stair") {
+                ArchitecturalSymbols.drawStairPlanDetails(
+                    canvas = c, b = b,
+                    left = ox + b.x * scale, top = oy + b.y * scale,
+                    bw = b.w * scale, bh = b.h * scale, scale = scale,
+                    wallColorArgb = wallColor, accentArgb = amber
                 )
             }
             val lx = ox + (b.x + b.w / 2f) * scale

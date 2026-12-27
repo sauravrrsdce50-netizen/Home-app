@@ -308,15 +308,44 @@ object CompleteDrawingsExporter {
                 }
 
                 if (b.type == "stair") {
-                    val steps = max(5, (max(b.w, b.h) / 0.9f).toInt())
-                    for (i in 1 until steps) {
-                        if (b.h >= b.w) {
-                            val yy = ry + (rh / steps) * i
+                    val isTwoWay = b.stairType.equals("two_way", ignoreCase = true)
+                    if (!isTwoWay) {
+                        val steps = max(5, (max(b.w, b.h) / 0.9f).toInt())
+                        for (i in 1 until steps) {
+                            if (b.h >= b.w) {
+                                val yy = ry + (rh / steps) * i
+                                dxfLine("A-STAIR", rx, yy, rx + rw, yy)
+                            } else {
+                                val xx = rx + (rw / steps) * i
+                                dxfLine("A-STAIR", xx, ry, xx, ry + rh)
+                            }
+                        }
+                    } else if (b.h >= b.w) {
+                        val landH = rh * 0.25f
+                        val runH = rh - landH
+                        val landBot = ry + runH
+                        dxfLine("A-STAIR", rx, landBot, rx + rw, landBot)
+                        dxfLine("A-STAIR", rx + rw / 2f, ry, rx + rw / 2f, landBot)
+                        val steps = max(4, (b.h * 0.75f / 0.88f).toInt())
+                        for (i in 1 until steps) {
+                            val yy = ry + (runH / steps) * i
                             dxfLine("A-STAIR", rx, yy, rx + rw, yy)
-                        } else {
-                            val xx = rx + (rw / steps) * i
+                        }
+                        dxfText("A-STAIR", rx + rw * 0.25f, ry + runH * 0.2f, 0.36f * planScale, "UP")
+                        dxfText("A-STAIR", rx + rw * 0.75f, ry + runH * 0.8f, 0.36f * planScale, "2-WAY")
+                    } else {
+                        val landW = rw * 0.25f
+                        val runW = rw - landW
+                        val landLeft = rx + runW
+                        dxfLine("A-STAIR", landLeft, ry, landLeft, ry + rh)
+                        dxfLine("A-STAIR", rx, ry + rh / 2f, landLeft, ry + rh / 2f)
+                        val steps = max(4, (b.w * 0.75f / 0.88f).toInt())
+                        for (i in 1 until steps) {
+                            val xx = rx + (runW / steps) * i
                             dxfLine("A-STAIR", xx, ry, xx, ry + rh)
                         }
+                        dxfText("A-STAIR", rx + runW * 0.2f, ry + rh * 0.75f, 0.36f * planScale, "UP")
+                        dxfText("A-STAIR", rx + runW * 0.8f, ry + rh * 0.25f, 0.36f * planScale, "2-WAY")
                     }
                 }
 
@@ -357,12 +386,14 @@ object CompleteDrawingsExporter {
                                     }
                                 }
                                 else -> {
+                                    val mir = b.doorMirrored
+                                    val hx = if (mir) dx + dw else dx
                                     if (swingIn) {
-                                        dxfLine("A-DOOR", dx, ry, dx, ry + dw)
-                                        dxfArc("A-DOOR", dx, ry, dw, 0f, 90f)
+                                        dxfLine("A-DOOR", hx, ry, hx, ry + dw)
+                                        dxfArc("A-DOOR", hx, ry, dw, if (mir) 90f else 0f, if (mir) 180f else 90f)
                                     } else {
-                                        dxfLine("A-DOOR", dx, ry, dx, ry - dw)
-                                        dxfArc("A-DOOR", dx, ry, dw, 270f, 360f)
+                                        dxfLine("A-DOOR", hx, ry, hx, ry - dw)
+                                        dxfArc("A-DOOR", hx, ry, dw, if (mir) 180f else 270f, if (mir) 270f else 360f)
                                     }
                                 }
                             }
@@ -391,12 +422,14 @@ object CompleteDrawingsExporter {
                                     }
                                 }
                                 else -> {
+                                    val mir = b.doorMirrored
+                                    val hx = if (mir) dx + dw else dx
                                     if (swingIn) {
-                                        dxfLine("A-DOOR", dx, ty, dx, ty - dw)
-                                        dxfArc("A-DOOR", dx, ty, dw, 270f, 360f)
+                                        dxfLine("A-DOOR", hx, ty, hx, ty - dw)
+                                        dxfArc("A-DOOR", hx, ty, dw, if (mir) 180f else 270f, if (mir) 270f else 360f)
                                     } else {
-                                        dxfLine("A-DOOR", dx, ty, dx, ty + dw)
-                                        dxfArc("A-DOOR", dx, ty, dw, 0f, 90f)
+                                        dxfLine("A-DOOR", hx, ty, hx, ty + dw)
+                                        dxfArc("A-DOOR", hx, ty, dw, if (mir) 90f else 0f, if (mir) 180f else 90f)
                                     }
                                 }
                             }
@@ -424,12 +457,14 @@ object CompleteDrawingsExporter {
                                     }
                                 }
                                 else -> {
+                                    val mir = b.doorMirrored
+                                    val hy = if (mir) dy + dw else dy
                                     if (swingIn) {
-                                        dxfLine("A-DOOR", rx, dy, rx + dw, dy)
-                                        dxfArc("A-DOOR", rx, dy, dw, 0f, 90f)
+                                        dxfLine("A-DOOR", rx, hy, rx + dw, hy)
+                                        dxfArc("A-DOOR", rx, hy, dw, if (mir) 270f else 0f, if (mir) 360f else 90f)
                                     } else {
-                                        dxfLine("A-DOOR", rx, dy, rx - dw, dy)
-                                        dxfArc("A-DOOR", rx, dy, dw, 90f, 180f)
+                                        dxfLine("A-DOOR", rx, hy, rx - dw, hy)
+                                        dxfArc("A-DOOR", rx, hy, dw, if (mir) 180f else 90f, if (mir) 270f else 180f)
                                     }
                                 }
                             }
@@ -458,12 +493,14 @@ object CompleteDrawingsExporter {
                                     }
                                 }
                                 else -> {
+                                    val mir = b.doorMirrored
+                                    val hy = if (mir) dy + dw else dy
                                     if (swingIn) {
-                                        dxfLine("A-DOOR", rxx, dy, rxx - dw, dy)
-                                        dxfArc("A-DOOR", rxx, dy, dw, 90f, 180f)
+                                        dxfLine("A-DOOR", rxx, hy, rxx - dw, hy)
+                                        dxfArc("A-DOOR", rxx, hy, dw, if (mir) 180f else 90f, if (mir) 270f else 180f)
                                     } else {
-                                        dxfLine("A-DOOR", rxx, dy, rxx + dw, dy)
-                                        dxfArc("A-DOOR", rxx, dy, dw, 0f, 90f)
+                                        dxfLine("A-DOOR", rxx, hy, rxx + dw, hy)
+                                        dxfArc("A-DOOR", rxx, hy, dw, if (mir) 270f else 0f, if (mir) 360f else 90f)
                                     }
                                 }
                             }

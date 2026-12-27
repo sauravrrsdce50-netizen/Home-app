@@ -134,8 +134,9 @@ object FirstPersonWalkthroughRenderer {
             return out
         }
 
-        val quads = ArrayList<CamQuad>(900)
-        val focal = width * 0.72f
+        val quads = ArrayList<CamQuad>(1100)
+        // Wider indoor field of view so bed, table, almira, AND spinning ceiling fan are framed together
+        val focal = width * 0.56f
 
         fun shade(argb: Int, factor: Float): Int {
             val a = Color.alpha(argb)
@@ -241,6 +242,7 @@ object FirstPersonWalkthroughRenderer {
             doorH: Float,
             doorOffsetRatio: Float,
             doorType: String,
+            doorMirrored: Boolean,
             hasWindow: Boolean,
             winW: Float,
             wallColor: Int
@@ -271,13 +273,15 @@ object FirstPersonWalkthroughRenderer {
                 segBox(o1 - 0.14f, o1, yBot, dTop, woodDark)
                 segBox(o0, o1, dTop - 0.14f, dTop, woodDark)
                 if (doorType.lowercase() != "arch") {
-                    // Half-open angled timber leaf tucked neatly at hinge side
+                    // Open timber leaf tucked neatly at the chosen hinge jamb (flips when mirrored to touch corner wall!)
                     val leafCol = if (doorType.lowercase() == "sliding") glassCol else woodDoor
                     val midF = (fixed0 + fixed1) * 0.5f
+                    val hx0 = if (doorMirrored) o1 - 0.28f else o0 + 0.14f
+                    val hx1 = if (doorMirrored) o1 - 0.14f else o0 + 0.28f
                     if (alongX) {
-                        addBox(o0 + 0.14f, yBot + 0.05f, midF - 0.18f, o0 + 0.28f, dTop - 0.14f, midF - 1.55f, leafCol)
+                        addBox(hx0, yBot + 0.05f, midF - 0.18f, hx1, dTop - 0.14f, midF - 1.65f, leafCol)
                     } else {
-                        addBox(midF - 0.18f, yBot + 0.05f, o0 + 0.14f, midF - 1.55f, dTop - 0.14f, o0 + 0.28f, leafCol)
+                        addBox(midF - 0.18f, yBot + 0.05f, hx0, midF - 1.65f, dTop - 0.14f, hx1, leafCol)
                     }
                 }
                 // Baseboard skirting
@@ -364,13 +368,39 @@ object FirstPersonWalkthroughRenderer {
                         }
                     }
                     "stair" -> {
-                        val steps = 12
-                        val stepRise = (FLOOR_H - SLAB_T) / steps
-                        val runStep = b.h / steps
-                        for (s in 0 until steps) {
-                            val sz0 = b.y + b.h - (s + 1) * runStep
-                            val sz1 = b.y + b.h - s * runStep
-                            addBox(b.x + wt, yFloor, sz0, b.x + b.w - wt, yFloor + (s + 1) * stepRise, sz1, Color.parseColor("#D6D3D1"))
+                        val isTwoWay = b.stairType.equals("two_way", ignoreCase = true)
+                        if (isTwoWay) {
+                            val halfRise = (FLOOR_H - SLAB_T) * 0.5f
+                            val midY = yFloor + halfRise
+                            val landD = max(1.8f, b.h * 0.25f)
+                            val runD = max(2.0f, b.h - landD)
+                            val innerX0 = b.x + wt
+                            val innerX1 = max(innerX0 + 0.8f, b.x + b.w - wt)
+                            val midX = (innerX0 + innerX1) * 0.5f
+                            val steps = 7
+                            val stepRise = halfRise / steps
+                            val runStep = runD / steps
+                            for (s in 0 until steps) {
+                                val sz0 = b.y + b.h - (s + 1) * runStep
+                                val sz1 = b.y + b.h - s * runStep
+                                addBox(innerX0, yFloor, sz0, midX - 0.06f, yFloor + (s + 1) * stepRise, sz1, Color.parseColor("#D6D3D1"))
+                            }
+                            addBox(innerX0, midY - 0.4f, b.y, innerX1, midY, b.y + landD, Color.parseColor("#CBD5E1"))
+                            for (s in 0 until steps) {
+                                val sz0 = b.y + landD + s * runStep
+                                val sz1 = b.y + landD + (s + 1) * runStep
+                                addBox(midX + 0.06f, midY, sz0, innerX1, midY + (s + 1) * stepRise, sz1, Color.parseColor("#D6D3D1"))
+                            }
+                            addBox(midX - 0.05f, yFloor, b.y + landD, midX + 0.05f, yCeil, b.y + b.h, metalCol)
+                        } else {
+                            val steps = 12
+                            val stepRise = (FLOOR_H - SLAB_T) / steps
+                            val runStep = b.h / steps
+                            for (s in 0 until steps) {
+                                val sz0 = b.y + b.h - (s + 1) * runStep
+                                val sz1 = b.y + b.h - s * runStep
+                                addBox(b.x + wt, yFloor, sz0, b.x + b.w - wt, yFloor + (s + 1) * stepRise, sz1, Color.parseColor("#D6D3D1"))
+                            }
                         }
                         addBox(b.x, yFloor, b.y, b.x + wt, yCeil, b.y + b.h, wallAccent)
                         addBox(b.x + b.w - wt, yFloor, b.y, b.x + b.w, yCeil, b.y + b.h, wallAccent)
@@ -406,12 +436,12 @@ object FirstPersonWalkthroughRenderer {
                         // Ceiling plane
                         pushPoly(V3(b.x, yCeil, b.y), V3(b.x + b.w, yCeil, b.y), V3(b.x + b.w, yCeil, b.y + b.h), V3(b.x, yCeil, b.y + b.h), ceilCol, Color.argb(22, 100, 116, 139), 0.96f)
 
-                        // All 4 walls with custom door/window cutouts
+                        // All 4 walls with custom door/window cutouts (honors doorMirrored)
                         val wColor = if (b.type == "bath") Color.parseColor("#E0F2FE") else wallCream
-                        addWallSeg(true, b.y, b.y + wt, b.x, b.x + b.w, yFloor, yCeil, b.door == BlockSide.TOP, b.doorWidthFt, b.doorHeightFt, b.doorOffsetRatio, b.doorType, b.window == BlockSide.TOP, b.windowWidthFt, wColor)
-                        addWallSeg(true, b.y + b.h - wt, b.y + b.h, b.x, b.x + b.w, yFloor, yCeil, b.door == BlockSide.BOTTOM, b.doorWidthFt, b.doorHeightFt, b.doorOffsetRatio, b.doorType, b.window == BlockSide.BOTTOM, b.windowWidthFt, wColor)
-                        addWallSeg(false, b.x, b.x + wt, b.y + wt, b.y + b.h - wt, yFloor, yCeil, b.door == BlockSide.LEFT, b.doorWidthFt, b.doorHeightFt, b.doorOffsetRatio, b.doorType, b.window == BlockSide.LEFT, b.windowWidthFt, wallAccent)
-                        addWallSeg(false, b.x + b.w - wt, b.x + b.w, b.y + wt, b.y + b.h - wt, yFloor, yCeil, b.door == BlockSide.RIGHT, b.doorWidthFt, b.doorHeightFt, b.doorOffsetRatio, b.doorType, b.window == BlockSide.RIGHT, b.windowWidthFt, wallAccent)
+                        addWallSeg(true, b.y, b.y + wt, b.x, b.x + b.w, yFloor, yCeil, b.door == BlockSide.TOP, b.doorWidthFt, b.doorHeightFt, b.doorOffsetRatio, b.doorType, b.doorMirrored, b.window == BlockSide.TOP, b.windowWidthFt, wColor)
+                        addWallSeg(true, b.y + b.h - wt, b.y + b.h, b.x, b.x + b.w, yFloor, yCeil, b.door == BlockSide.BOTTOM, b.doorWidthFt, b.doorHeightFt, b.doorOffsetRatio, b.doorType, b.doorMirrored, b.window == BlockSide.BOTTOM, b.windowWidthFt, wColor)
+                        addWallSeg(false, b.x, b.x + wt, b.y + wt, b.y + b.h - wt, yFloor, yCeil, b.door == BlockSide.LEFT, b.doorWidthFt, b.doorHeightFt, b.doorOffsetRatio, b.doorType, b.doorMirrored, b.window == BlockSide.LEFT, b.windowWidthFt, wallAccent)
+                        addWallSeg(false, b.x + b.w - wt, b.x + b.w, b.y + wt, b.y + b.h - wt, yFloor, yCeil, b.door == BlockSide.RIGHT, b.doorWidthFt, b.doorHeightFt, b.doorOffsetRatio, b.doorType, b.doorMirrored, b.window == BlockSide.RIGHT, b.windowWidthFt, wallAccent)
 
                         // Recessed LED downlights + spinning ceiling fan
                         val ix0 = b.x + wt; val iz0 = b.y + wt
@@ -438,9 +468,9 @@ object FirstPersonWalkthroughRenderer {
                             }
                         }
 
-                        // Room Interior Furniture
+                        // Room Interior Furniture (bed, almira, tables, chairs, sofa, TV, fridge, chimney)
                         if (project.showFurniture && iw >= 3.2f && ih >= 3.2f) {
-                            drawRoomFurniture(b, yFloor, wt, ::addBox, woodDoor, woodDark, sofaCol, bedSheet, pillowCol, granite, metalCol, ledWarm, glassCol)
+                            drawRoomFurniture(b, yFloor, wt, ::addBox, woodDoor, woodDark, sofaCol, bedSheet, pillowCol, granite, metalCol, brassCol, ledWarm, glassCol)
                         }
                     }
                 }
@@ -493,6 +523,7 @@ object FirstPersonWalkthroughRenderer {
         pillowCol: Int,
         granite: Int,
         metalCol: Int,
+        brassCol: Int,
         ledWarm: Int,
         glassCol: Int
     ) {
@@ -500,33 +531,80 @@ object FirstPersonWalkthroughRenderer {
         val iz0 = b.y + wt
         val iw = b.w - wt * 2f
         val ih = b.h - wt * 2f
-        val st = Color.argb(42, 15, 23, 42)
+        val st = Color.argb(46, 15, 23, 42)
+        val rugCol = Color.parseColor("#CBD5E1")
+        val fridgeCol = Color.parseColor("#E2E8F0")
         when (b.type) {
             "bedroom", "master" -> {
+                // Double bed with headboard, duvet, and twin pillows
                 val bw = min(iw * 0.56f, 6.0f)
                 val bl = min(ih * 0.52f, 6.4f)
                 val bx = ix0 + (iw - bw) * 0.5f
                 val bz = iz0 + 0.35f
                 addBox(bx, yFloor, bz, bx + bw, yFloor + 0.9f, bz + bl, woodDark, st)
                 addBox(bx + 0.1f, yFloor + 0.9f, bz + 0.15f, bx + bw - 0.1f, yFloor + 1.55f, bz + bl - 0.1f, bedSheet, st)
-                addBox(bx + 0.1f, yFloor + 1.55f, bz + bl * 0.45f, bx + bw - 0.1f, yFloor + 1.66f, bz + bl - 0.1f, sofaCol, st)
+                addBox(bx + 0.1f, yFloor + 1.55f, bz + bl * 0.45f, bx + bw - 0.1f, yFloor + 1.68f, bz + bl - 0.1f, sofaCol, st)
                 addBox(bx + bw * 0.12f, yFloor + 1.55f, bz + 0.35f, bx + bw * 0.46f, yFloor + 1.88f, bz + 1.25f, pillowCol, st)
                 addBox(bx + bw * 0.54f, yFloor + 1.55f, bz + 0.35f, bx + bw * 0.88f, yFloor + 1.88f, bz + 1.25f, pillowCol, st)
-                addBox(bx, yFloor + 0.9f, bz, bx + bw, yFloor + 3.4f, bz + 0.30f, woodDark, st)
-                if (iw > 7f && ih > 7f) {
-                    addBox(ix0 + iw - 1.9f, yFloor, iz0 + ih * 0.45f, ix0 + iw - 0.1f, yFloor + 7.2f, iz0 + ih - 0.4f, woodDoor, st)
+                addBox(bx, yFloor + 0.9f, bz, bx + bw, yFloor + 3.5f, bz + 0.32f, woodDark, st)
+                // Side tables with glowing warm lamps
+                if (bx - ix0 > 1.35f) {
+                    addBox(bx - 1.3f, yFloor, bz + 0.2f, bx - 0.18f, yFloor + 1.65f, bz + 1.2f, woodDoor, st)
+                    addBox(bx - 0.92f, yFloor + 1.65f, bz + 0.5f, bx - 0.56f, yFloor + 2.38f, bz + 0.88f, ledWarm, 0)
+                }
+                if ((ix0 + iw) - (bx + bw) > 1.35f) {
+                    addBox(bx + bw + 0.18f, yFloor, bz + 0.2f, bx + bw + 1.3f, yFloor + 1.65f, bz + 1.2f, woodDoor, st)
+                    addBox(bx + bw + 0.56f, yFloor + 1.65f, bz + 0.5f, bx + bw + 0.92f, yFloor + 2.38f, bz + 0.88f, ledWarm, 0)
+                }
+                // Full-height Almira / Wardrobe along right wall with loft & brass twin handles
+                if (iw > 5.8f && ih > 5.8f) {
+                    val ax0 = ix0 + iw - 1.95f
+                    val ax1 = ix0 + iw - 0.12f
+                    val az0 = iz0 + ih * 0.42f
+                    val az1 = iz0 + ih - 0.35f
+                    val azMid = (az0 + az1) * 0.5f
+                    addBox(ax0, yFloor, az0, ax1, yFloor + 7.2f, az1, woodDoor, st)
+                    addBox(ax0, yFloor + 7.2f, az0, ax1, yFloor + 8.6f, az1, woodDark, st) // Overhead loft
+                    addBox(ax0 - 0.06f, yFloor + 0.2f, azMid - 0.03f, ax0, yFloor + 7.0f, azMid + 0.03f, woodDark, 0) // Center seam
+                    addBox(ax0 - 0.12f, yFloor + 3.2f, azMid - 0.24f, ax0 - 0.02f, yFloor + 3.9f, azMid - 0.12f, brassCol, 0)
+                    addBox(ax0 - 0.12f, yFloor + 3.2f, azMid + 0.12f, ax0 - 0.02f, yFloor + 3.9f, azMid + 0.24f, brassCol, 0)
+                }
+                // Study / Dressing Table + Chair along left wall
+                if (iw > 6.5f && ih > 6.8f) {
+                    val tx0 = ix0 + 0.14f
+                    val tx1 = ix0 + 1.85f
+                    val tz0 = iz0 + ih * 0.56f
+                    val tz1 = min(iz0 + ih - 0.4f, tz0 + 3.2f)
+                    addBox(tx0, yFloor + 2.3f, tz0, tx1, yFloor + 2.52f, tz1, woodDoor, st)
+                    addBox(tx0, yFloor, tz0, tx1, yFloor + 2.3f, tz0 + 0.2f, woodDark, st)
+                    addBox(tx0, yFloor, tz1 - 0.2f, tx1, yFloor + 2.3f, tz1, woodDark, st)
+                    addBox(tx0 + 0.05f, yFloor + 2.8f, tz0 + 0.3f, tx0 + 0.16f, yFloor + 5.6f, tz1 - 0.3f, glassCol, st) // Mirror
+                    // Chair beside dressing/study table
+                    val chz = (tz0 + tz1) * 0.5f
+                    addBox(tx1 + 0.2f, yFloor, chz - 0.6f, tx1 + 1.35f, yFloor + 1.45f, chz + 0.6f, sofaCol, st)
+                    addBox(tx1 + 1.15f, yFloor + 1.45f, chz - 0.6f, tx1 + 1.35f, yFloor + 2.8f, chz + 0.6f, woodDark, st)
                 }
             }
             "living" -> {
                 val d = min(iw, ih) * 0.22f
-                addBox(ix0 + 0.4f, yFloor, iz0 + 0.4f, ix0 + iw * 0.72f, yFloor + 1.45f, iz0 + 0.4f + d, sofaCol, st)
-                addBox(ix0 + 0.4f, yFloor + 1.45f, iz0 + 0.4f, ix0 + iw * 0.72f, yFloor + 2.8f, iz0 + 0.85f, sofaCol, st)
-                addBox(ix0 + iw * 0.30f, yFloor, iz0 + ih * 0.36f, ix0 + iw * 0.62f, yFloor + 1.2f, iz0 + ih * 0.56f, woodDark, st)
-                addBox(ix0 + iw - 1.3f, yFloor, iz0 + ih * 0.24f, ix0 + iw - 0.15f, yFloor + 1.6f, iz0 + ih * 0.68f, woodDark, st)
-                addBox(ix0 + iw - 0.32f, yFloor + 2.9f, iz0 + ih * 0.30f, ix0 + iw - 0.15f, yFloor + 5.5f, iz0 + ih * 0.62f, Color.parseColor("#0F172A"), 0)
+                // L-shaped Sofa + back cushions
+                addBox(ix0 + 0.35f, yFloor, iz0 + 0.35f, ix0 + iw * 0.72f, yFloor + 1.45f, iz0 + 0.35f + d, sofaCol, st)
+                addBox(ix0 + 0.35f, yFloor + 1.45f, iz0 + 0.35f, ix0 + iw * 0.72f, yFloor + 2.8f, iz0 + 0.85f, sofaCol, st)
+                addBox(ix0 + 0.35f, yFloor, iz0 + 0.35f + d, ix0 + 0.35f + d, yFloor + 1.45f, iz0 + ih * 0.64f, sofaCol, st)
+                // Center rug + coffee table
+                addBox(ix0 + iw * 0.24f, yFloor, iz0 + ih * 0.28f, ix0 + iw * 0.68f, yFloor + 0.06f, iz0 + ih * 0.62f, rugCol, 0)
+                addBox(ix0 + iw * 0.30f, yFloor + 0.06f, iz0 + ih * 0.36f, ix0 + iw * 0.62f, yFloor + 1.28f, iz0 + ih * 0.56f, woodDark, st)
+                // TV console + wall flat screen
+                addBox(ix0 + iw - 1.35f, yFloor, iz0 + ih * 0.22f, ix0 + iw - 0.15f, yFloor + 1.65f, iz0 + ih * 0.68f, woodDark, st)
+                addBox(ix0 + iw - 0.34f, yFloor + 2.95f, iz0 + ih * 0.28f, ix0 + iw - 0.15f, yFloor + 5.6f, iz0 + ih * 0.62f, Color.parseColor("#0F172A"), 0)
+                // Tall display almira / showcase unit
+                if (ih > 8f) {
+                    addBox(ix0 + iw - 1.45f, yFloor, iz0 + ih * 0.72f, ix0 + iw - 0.15f, yFloor + 6.8f, iz0 + ih - 0.3f, woodDoor, st)
+                    addBox(ix0 + iw - 1.50f, yFloor + 2.2f, iz0 + ih * 0.74f, ix0 + iw - 1.40f, yFloor + 5.8f, iz0 + ih - 0.5f, glassCol, st)
+                }
             }
             "dining" -> {
-                val tw = min(iw * 0.55f, 5.8f)
+                val tw = min(iw * 0.56f, 5.8f)
                 val tl = min(ih * 0.38f, 3.4f)
                 val tx = ix0 + (iw - tw) * 0.5f
                 val tz = iz0 + (ih - tl) * 0.5f
@@ -538,7 +616,14 @@ object FirstPersonWalkthroughRenderer {
                 listOf(0.28f, 0.72f).forEach { frac ->
                     val cx = tx + tw * frac
                     addBox(cx - 0.65f, yFloor, tz - 1.35f, cx + 0.65f, yFloor + 1.5f, tz - 0.2f, sofaCol, st)
+                    addBox(cx - 0.65f, yFloor + 1.5f, tz - 1.35f, cx + 0.65f, yFloor + 2.95f, tz - 1.15f, woodDark, st)
                     addBox(cx - 0.65f, yFloor, tz + tl + 0.2f, cx + 0.65f, yFloor + 1.5f, tz + tl + 1.35f, sofaCol, st)
+                    addBox(cx - 0.65f, yFloor + 1.5f, tz + tl + 1.15f, cx + 0.65f, yFloor + 2.95f, tz + tl + 1.35f, woodDark, st)
+                }
+                // Crockery almira on back wall
+                if (ih > 6.5f) {
+                    addBox(ix0 + iw * 0.22f, yFloor, iz0 + 0.15f, ix0 + iw * 0.78f, yFloor + 6.5f, iz0 + 1.45f, woodDoor, st)
+                    addBox(ix0 + iw * 0.26f, yFloor + 3.0f, iz0 + 1.45f, ix0 + iw * 0.74f, yFloor + 5.9f, iz0 + 1.54f, glassCol, st)
                 }
             }
             "kitchen" -> {
@@ -550,6 +635,25 @@ object FirstPersonWalkthroughRenderer {
                 val hx = ix0 + iw * 0.55f
                 addBox(hx - 1.1f, yFloor + 5.2f, iz0 + 0.1f, hx + 1.1f, yFloor + 5.8f, iz0 + cd, metalCol, st)
                 addBox(hx - 0.45f, yFloor + 5.8f, iz0 + 0.1f, hx + 0.45f, yFloor + 8.6f, iz0 + 0.9f, metalCol, st)
+                // Overhead wall cabinet / almira
+                addBox(ix0 + 0.1f, yFloor + 5.4f, iz0 + 0.08f, ix0 + iw * 0.42f, yFloor + 7.8f, iz0 + 1.15f, woodDark, st)
+                // Tall Refrigerator
+                if (iw > 5.2f && ih > 5.5f) {
+                    addBox(ix0 + iw - 2.15f, yFloor, iz0 + ih - 2.25f, ix0 + iw - 0.2f, yFloor + 6.0f, iz0 + ih - 0.2f, fridgeCol, st)
+                    addBox(ix0 + iw - 2.22f, yFloor + 2.8f, iz0 + ih - 1.95f, ix0 + iw - 2.15f, yFloor + 4.2f, iz0 + ih - 1.8f, metalCol, 0)
+                }
+            }
+            "office" -> {
+                val dw = min(iw * 0.56f, 4.6f)
+                val dx = ix0 + (iw - dw) * 0.5f
+                addBox(dx, yFloor, iz0 + 0.45f, dx + dw, yFloor + 2.5f, iz0 + 2.45f, woodDoor, st)
+                addBox(dx + dw * 0.30f, yFloor + 2.5f, iz0 + 0.95f, dx + dw * 0.70f, yFloor + 3.9f, iz0 + 1.15f, Color.parseColor("#0F172A"), 0)
+                addBox(ix0 + iw * 0.5f - 0.8f, yFloor, iz0 + 2.8f, ix0 + iw * 0.5f + 0.8f, yFloor + 1.55f, iz0 + 4.2f, sofaCol, st)
+                addBox(ix0 + iw * 0.5f - 0.8f, yFloor + 1.55f, iz0 + 3.95f, ix0 + iw * 0.5f + 0.8f, yFloor + 3.0f, iz0 + 4.2f, woodDark, st)
+                // Tall Bookshelf / Almira
+                if (iw > 5.5f) {
+                    addBox(ix0 + iw - 1.65f, yFloor, iz0 + ih * 0.35f, ix0 + iw - 0.15f, yFloor + 7.0f, iz0 + ih - 0.4f, woodDark, st)
+                }
             }
             "bath" -> {
                 addBox(ix0 + iw - 1.7f, yFloor, iz0 + 0.3f, ix0 + iw - 0.4f, yFloor + 2.2f, iz0 + 1.0f, Color.WHITE, st)

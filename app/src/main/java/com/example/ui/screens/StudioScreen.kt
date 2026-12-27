@@ -374,6 +374,9 @@ fun StudioScreen(
                 onBeginEdit = { viewModel.beginGestureEdit() },
                 onUpdateBlock = { id, transform ->
                     viewModel.updateBlockById(id, recordUndo = false, transform = transform)
+                },
+                onUpdateCustomColumn = { id, x, y ->
+                    viewModel.updateCustomColumn(id, x, y)
                 }
             )
 
@@ -518,7 +521,7 @@ fun StudioScreen(
             onSetColumnSize = viewModel::setColumnSize,
             onAutoPlaceColumns = viewModel::autoPlaceColumns,
             onAddCustomColumn = { viewModel.addCustomColumn() },
-            onUpdateCustomColumn = { id, x, y -> viewModel.updateCustomColumn(id, x, y) },
+            onUpdateCustomColumn = { id, x, y, wIn, dIn -> viewModel.updateCustomColumn(id, x, y, wIn, dIn) },
             onDeleteCustomColumn = viewModel::deleteCustomColumn,
             onUpdateOfficeInfo = viewModel::updateOfficeInfo
         )

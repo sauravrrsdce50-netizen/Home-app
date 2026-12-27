@@ -307,7 +307,8 @@ object CadExportUtils {
             wallMtl: String,
             doorOffsetRatio: Float = 0.5f,
             doorH: Float = 7.0f,
-            doorType: String = "single"
+            doorType: String = "single",
+            doorMirrored: Boolean = false
         ) {
             val len = spanEnd - spanStart
             if (len < 0.05f) return
@@ -362,12 +363,14 @@ object CadExportUtils {
                         }
                     }
                     else -> {
+                        val hPos = if (doorMirrored) o0 + 0.28f else o1 - 0.42f
+                        val hEnd = if (doorMirrored) o0 + 0.42f else o1 - 0.28f
                         if (alongX) {
                             addBox(o0 + 0.14f, yBot + 0.04f, midF - 0.09f, o1 - 0.14f, doorTop - 0.14f, midF + 0.09f, "mat_wood_door")
-                            addBox(o1 - 0.42f, yBot + 3.2f, midF - 0.18f, o1 - 0.28f, yBot + 3.55f, midF + 0.18f, "mat_brass")
+                            addBox(hPos, yBot + 3.2f, midF - 0.18f, hEnd, yBot + 3.55f, midF + 0.18f, "mat_brass")
                         } else {
                             addBox(midF - 0.09f, yBot + 0.04f, o0 + 0.14f, midF + 0.09f, doorTop - 0.14f, o1 - 0.14f, "mat_wood_door")
-                            addBox(midF - 0.18f, yBot + 3.2f, o1 - 0.42f, midF + 0.18f, yBot + 3.55f, o1 - 0.28f, "mat_brass")
+                            addBox(midF - 0.18f, yBot + 3.2f, hPos, midF + 0.18f, yBot + 3.55f, hEnd, "mat_brass")
                         }
                     }
                 }
@@ -595,18 +598,45 @@ object CadExportUtils {
                     }
                     "column" -> addBox(b.x, yBot, b.y, b.x + b.w, wallTop, b.y + b.h, "mat_slab")
                     "stair" -> {
-                        val steps = 12
-                        val stepRise = (floorH - slabT) / steps
                         val wt = max(0.38f, b.wallThickness.coerceAtMost(0.75f))
                         addBox(b.x, yBot, b.y, b.x + wt, wallTop, b.y + b.h, wallMtl)
                         addBox(b.x + b.w - wt, yBot, b.y, b.x + b.w, wallTop, b.y + b.h, wallMtl)
                         val innerX0 = b.x + wt
-                        val innerX1 = max(innerX0 + 0.5f, b.x + b.w - wt)
-                        val runStep = b.h / steps
-                        for (s in 0 until steps) {
-                            val sz0 = b.y + b.h - (s + 1) * runStep
-                            val sz1 = b.y + b.h - s * runStep
-                            addBox(innerX0, yBot, sz0, innerX1, yBot + (s + 1) * stepRise, sz1, "mat_slab")
+                        val innerX1 = max(innerX0 + 0.8f, b.x + b.w - wt)
+                        if (b.stairType.equals("two_way", ignoreCase = true)) {
+                            val halfRise = (floorH - slabT) * 0.5f
+                            val midY = yBot + halfRise
+                            val landD = max(1.8f, b.h * 0.25f)
+                            val runD = max(2.0f, b.h - landD)
+                            val midX = (innerX0 + innerX1) * 0.5f
+                            // Flight 1 (left side going UP to mid-landing)
+                            val steps = 7
+                            val stepRise = halfRise / steps
+                            val runStep = runD / steps
+                            for (s in 0 until steps) {
+                                val sz0 = b.y + b.h - (s + 1) * runStep
+                                val sz1 = b.y + b.h - s * runStep
+                                addBox(innerX0, yBot, sz0, midX - 0.06f, yBot + (s + 1) * stepRise, sz1, "mat_slab")
+                            }
+                            // Mid-landing slab
+                            addBox(innerX0, midY - 0.42f, b.y, innerX1, midY, b.y + landD, "mat_slab")
+                            // Flight 2 (right side returning UP to next floor)
+                            for (s in 0 until steps) {
+                                val sz0 = b.y + landD + s * runStep
+                                val sz1 = b.y + landD + (s + 1) * runStep
+                                addBox(midX + 0.06f, midY, sz0, innerX1, midY + (s + 1) * stepRise, sz1, "mat_slab")
+                            }
+                            // Center handrail
+                            addBox(midX - 0.05f, yBot, b.y + landD, midX + 0.05f, wallTop, b.y + b.h, "mat_metal")
+                        } else {
+                            val steps = 12
+                            val stepRise = (floorH - slabT) / steps
+                            val runStep = b.h / steps
+                            for (s in 0 until steps) {
+                                val sz0 = b.y + b.h - (s + 1) * runStep
+                                val sz1 = b.y + b.h - s * runStep
+                                addBox(innerX0, yBot, sz0, innerX1, yBot + (s + 1) * stepRise, sz1, "mat_slab")
+                            }
                         }
                     }
                     else -> {
@@ -620,7 +650,7 @@ object CadExportUtils {
                             hasDoor = dOn && b.door == BlockSide.TOP, doorW = b.doorWidthFt,
                             hasWindow = dOn && b.window == BlockSide.TOP, winW = b.windowWidthFt,
                             wallMtl = wallMtl,
-                            doorOffsetRatio = b.doorOffsetRatio, doorH = b.doorHeightFt, doorType = b.doorType
+                            doorOffsetRatio = b.doorOffsetRatio, doorH = b.doorHeightFt, doorType = b.doorType, doorMirrored = b.doorMirrored
                         )
                         addWallSegment(
                             alongX = true, fixedStart = b.y + b.h - wt, fixedEnd = b.y + b.h,
@@ -628,7 +658,7 @@ object CadExportUtils {
                             hasDoor = dOn && b.door == BlockSide.BOTTOM, doorW = b.doorWidthFt,
                             hasWindow = dOn && b.window == BlockSide.BOTTOM, winW = b.windowWidthFt,
                             wallMtl = wallMtl,
-                            doorOffsetRatio = b.doorOffsetRatio, doorH = b.doorHeightFt, doorType = b.doorType
+                            doorOffsetRatio = b.doorOffsetRatio, doorH = b.doorHeightFt, doorType = b.doorType, doorMirrored = b.doorMirrored
                         )
                         addWallSegment(
                             alongX = false, fixedStart = b.x, fixedEnd = b.x + wt,
@@ -636,7 +666,7 @@ object CadExportUtils {
                             hasDoor = dOn && b.door == BlockSide.LEFT, doorW = b.doorWidthFt,
                             hasWindow = dOn && b.window == BlockSide.LEFT, winW = b.windowWidthFt,
                             wallMtl = wallMtl,
-                            doorOffsetRatio = b.doorOffsetRatio, doorH = b.doorHeightFt, doorType = b.doorType
+                            doorOffsetRatio = b.doorOffsetRatio, doorH = b.doorHeightFt, doorType = b.doorType, doorMirrored = b.doorMirrored
                         )
                         addWallSegment(
                             alongX = false, fixedStart = b.x + b.w - wt, fixedEnd = b.x + b.w,
@@ -644,7 +674,7 @@ object CadExportUtils {
                             hasDoor = dOn && b.door == BlockSide.RIGHT, doorW = b.doorWidthFt,
                             hasWindow = dOn && b.window == BlockSide.RIGHT, winW = b.windowWidthFt,
                             wallMtl = wallMtl,
-                            doorOffsetRatio = b.doorOffsetRatio, doorH = b.doorHeightFt, doorType = b.doorType
+                            doorOffsetRatio = b.doorOffsetRatio, doorH = b.doorHeightFt, doorType = b.doorType, doorMirrored = b.doorMirrored
                         )
                         if (project.showFurniture) {
                             sb.appendLine("o ${objName}_Furniture")

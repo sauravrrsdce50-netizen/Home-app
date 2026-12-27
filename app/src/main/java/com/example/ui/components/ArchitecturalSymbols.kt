@@ -278,8 +278,15 @@ object ArchitecturalSymbols {
                     }
                     else -> {
                         val yTip = yHinge - dw * swingSign
-                        canvas.drawLine(x0, yHinge, x0, yTip, leafPaint)
-                        canvas.drawArc(RectF(x0 - dw, yHinge - dw, x0 + dw, yHinge + dw), if (b.doorSwingIn) 270f else 0f, 90f, false, arcPaint)
+                        val hX = if (b.doorMirrored) x1 else x0
+                        val startDeg = when {
+                            b.doorSwingIn && !b.doorMirrored -> 270f
+                            b.doorSwingIn && b.doorMirrored -> 180f
+                            !b.doorSwingIn && !b.doorMirrored -> 0f
+                            else -> 90f
+                        }
+                        canvas.drawLine(hX, yHinge, hX, yTip, leafPaint)
+                        canvas.drawArc(RectF(hX - dw, yHinge - dw, hX + dw, yHinge + dw), startDeg, 90f, false, arcPaint)
                     }
                 }
             }
@@ -310,8 +317,15 @@ object ArchitecturalSymbols {
                     }
                     else -> {
                         val yTip = yHinge + dw * swingSign
-                        canvas.drawLine(x0, yHinge, x0, yTip, leafPaint)
-                        canvas.drawArc(RectF(x0 - dw, yHinge - dw, x0 + dw, yHinge + dw), if (b.doorSwingIn) 0f else 270f, 90f, false, arcPaint)
+                        val hX = if (b.doorMirrored) x1 else x0
+                        val startDeg = when {
+                            b.doorSwingIn && !b.doorMirrored -> 0f
+                            b.doorSwingIn && b.doorMirrored -> 90f
+                            !b.doorSwingIn && !b.doorMirrored -> 270f
+                            else -> 180f
+                        }
+                        canvas.drawLine(hX, yHinge, hX, yTip, leafPaint)
+                        canvas.drawArc(RectF(hX - dw, yHinge - dw, hX + dw, yHinge + dw), startDeg, 90f, false, arcPaint)
                     }
                 }
             }
@@ -342,8 +356,15 @@ object ArchitecturalSymbols {
                     }
                     else -> {
                         val xTip = xHinge + dw * swingSign
-                        canvas.drawLine(xHinge, y0, xTip, y0, leafPaint)
-                        canvas.drawArc(RectF(xHinge - dw, y0 - dw, xHinge + dw, y0 + dw), if (b.doorSwingIn) 0f else 90f, 90f, false, arcPaint)
+                        val hY = if (b.doorMirrored) y1 else y0
+                        val startDeg = when {
+                            b.doorSwingIn && !b.doorMirrored -> 0f
+                            b.doorSwingIn && b.doorMirrored -> 270f
+                            !b.doorSwingIn && !b.doorMirrored -> 90f
+                            else -> 180f
+                        }
+                        canvas.drawLine(xHinge, hY, xTip, hY, leafPaint)
+                        canvas.drawArc(RectF(xHinge - dw, hY - dw, xHinge + dw, hY + dw), startDeg, 90f, false, arcPaint)
                     }
                 }
             }
@@ -374,12 +395,135 @@ object ArchitecturalSymbols {
                     }
                     else -> {
                         val xTip = xHinge - dw * swingSign
-                        canvas.drawLine(xHinge, y0, xTip, y0, leafPaint)
-                        canvas.drawArc(RectF(xHinge - dw, y0 - dw, xHinge + dw, y0 + dw), if (b.doorSwingIn) 90f else 0f, 90f, false, arcPaint)
+                        val hY = if (b.doorMirrored) y1 else y0
+                        val startDeg = when {
+                            b.doorSwingIn && !b.doorMirrored -> 90f
+                            b.doorSwingIn && b.doorMirrored -> 180f
+                            !b.doorSwingIn && !b.doorMirrored -> 0f
+                            else -> 270f
+                        }
+                        canvas.drawLine(xHinge, hY, xTip, hY, leafPaint)
+                        canvas.drawArc(RectF(xHinge - dw, hY - dw, xHinge + dw, hY + dw), startDeg, 90f, false, arcPaint)
                     }
                 }
             }
             BlockSide.NONE -> Unit
+        }
+    }
+
+    /**
+     * Draws architectural 1-way (straight) or 2-way (dog-legged / U-shape with mid-landing & return flight) staircase plan symbol.
+     */
+    fun drawStairPlanDetails(
+        canvas: Canvas,
+        b: RoomBlock,
+        left: Float,
+        top: Float,
+        bw: Float,
+        bh: Float,
+        scale: Float,
+        wallColorArgb: Int,
+        accentArgb: Int
+    ) {
+        val treadP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(175, Color.red(wallColorArgb), Color.green(wallColorArgb), Color.blue(wallColorArgb))
+            strokeWidth = max(1.0f, scale * 0.05f)
+        }
+        val arrowP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentArgb
+            strokeWidth = max(1.6f, scale * 0.09f)
+            strokeCap = Paint.Cap.ROUND
+        }
+        val vertical = bh >= bw
+        val isTwoWay = b.stairType.equals("two_way", ignoreCase = true)
+
+        if (!isTwoWay) {
+            val steps = max(4, (max(b.w, b.h) / 0.9f).toInt())
+            if (vertical) {
+                for (i in 1 until steps) {
+                    val yy = top + (bh / steps) * i
+                    canvas.drawLine(left, yy, left + bw, yy, treadP)
+                }
+                val mx = left + bw / 2f
+                val ay0 = top + bh - min(bh * 0.12f, 0.8f * scale)
+                val ay1 = top + min(bh * 0.12f, 0.8f * scale)
+                canvas.drawLine(mx, ay0, mx, ay1, arrowP)
+                val ah = max(4f, min(bw * 0.16f, 0.55f * scale))
+                canvas.drawLine(mx, ay1, mx - ah, ay1 + ah, arrowP)
+                canvas.drawLine(mx, ay1, mx + ah, ay1 + ah, arrowP)
+            } else {
+                for (i in 1 until steps) {
+                    val xx = left + (bw / steps) * i
+                    canvas.drawLine(xx, top, xx, top + bh, treadP)
+                }
+                val my = top + bh / 2f
+                val ax0 = left + min(bw * 0.12f, 0.8f * scale)
+                val ax1 = left + bw - min(bw * 0.12f, 0.8f * scale)
+                canvas.drawLine(ax0, my, ax1, my, arrowP)
+                val ah = max(4f, min(bh * 0.16f, 0.55f * scale))
+                canvas.drawLine(ax1, my, ax1 - ah, my - ah, arrowP)
+                canvas.drawLine(ax1, my, ax1 - ah, my + ah, arrowP)
+            }
+            return
+        }
+
+        // 2-Way Dog-Legged Staircase: opposing flights separated by spine line + mid-landing at far end
+        val landingFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(40, Color.red(accentArgb), Color.green(accentArgb), Color.blue(accentArgb))
+            style = Paint.Style.FILL
+        }
+        if (vertical) {
+            val landH = (bh * 0.25f).coerceIn(min(bh * 0.4f, 12f), max(12f, bh * 0.30f))
+            val runH = max(8f, bh - landH)
+            val midX = left + bw / 2f
+            val landBottom = top + landH
+            canvas.drawRect(left, top, left + bw, landBottom, landingFill)
+            canvas.drawLine(left, landBottom, left + bw, landBottom, treadP)
+            canvas.drawLine(midX, landBottom, midX, top + bh, arrowP)
+            val steps = max(4, ((runH / max(1f, scale)) / 0.88f).toInt())
+            for (i in 1 until steps) {
+                val yy = landBottom + (runH / steps) * i
+                canvas.drawLine(left, yy, left + bw, yy, treadP)
+            }
+            val ah = max(3.5f, min(bw * 0.10f, 0.45f * scale))
+            // Flight 1 (left) UP toward mid-landing
+            val f1x = left + bw * 0.25f
+            val yBot = top + bh - min(runH * 0.12f, 0.6f * scale)
+            val yTop = landBottom + min(runH * 0.12f, 0.6f * scale)
+            canvas.drawLine(f1x, yBot, f1x, yTop, arrowP)
+            canvas.drawLine(f1x, yTop, f1x - ah, yTop + ah, arrowP)
+            canvas.drawLine(f1x, yTop, f1x + ah, yTop + ah, arrowP)
+            // Flight 2 (right) return DOWN toward next floor
+            val f2x = left + bw * 0.75f
+            canvas.drawLine(f2x, yTop, f2x, yBot, arrowP)
+            canvas.drawLine(f2x, yBot, f2x - ah, yBot - ah, arrowP)
+            canvas.drawLine(f2x, yBot, f2x + ah, yBot - ah, arrowP)
+        } else {
+            val landW = (bw * 0.25f).coerceIn(min(bw * 0.4f, 12f), max(12f, bw * 0.30f))
+            val runW = max(8f, bw - landW)
+            val midY = top + bh / 2f
+            val landLeft = left + runW
+            canvas.drawRect(landLeft, top, left + bw, top + bh, landingFill)
+            canvas.drawLine(landLeft, top, landLeft, top + bh, treadP)
+            canvas.drawLine(left, midY, landLeft, midY, arrowP)
+            val steps = max(4, ((runW / max(1f, scale)) / 0.88f).toInt())
+            for (i in 1 until steps) {
+                val xx = left + (runW / steps) * i
+                canvas.drawLine(xx, top, xx, top + bh, treadP)
+            }
+            val ah = max(3.5f, min(bh * 0.10f, 0.45f * scale))
+            // Flight 1 (top) RIGHT toward mid-landing
+            val f1y = top + bh * 0.25f
+            val xL = left + min(runW * 0.12f, 0.6f * scale)
+            val xR = landLeft - min(runW * 0.12f, 0.6f * scale)
+            canvas.drawLine(xL, f1y, xR, f1y, arrowP)
+            canvas.drawLine(xR, f1y, xR - ah, f1y - ah, arrowP)
+            canvas.drawLine(xR, f1y, xR - ah, f1y + ah, arrowP)
+            // Flight 2 (bottom) return LEFT toward next floor
+            val f2y = top + bh * 0.75f
+            canvas.drawLine(xR, f2y, xL, f2y, arrowP)
+            canvas.drawLine(xL, f2y, xL + ah, f2y - ah, arrowP)
+            canvas.drawLine(xL, f2y, xL + ah, f2y + ah, arrowP)
         }
     }
 

@@ -19,6 +19,8 @@ import android.net.Uri
 import com.example.model.HouseProject
 import com.example.model.RoomBlock
 import com.example.model.StudioOfficeInfo
+import com.example.ui.screens.ViewMode3D
+import com.example.ui.screens.render3DScene
 import com.example.util.FirstPersonWalkthroughRenderer.EyePose
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -190,19 +192,19 @@ object WalkthroughVideoExporter {
                         panSweep = 0f
                     )
                 )
-                // Gentle human look-around inside the room so viewer sees furniture, fan, windows & lighting
-                val dwellYaw = if (b.type == "balcony") PI.toFloat() else approachYaw + 0.55f
+                // Gentle human look-around inside the room so viewer sees bed, almira, table, spinning fan & LED lighting
+                val dwellYaw = if (b.type == "balcony") PI.toFloat() else approachYaw + 0.65f
                 pts.add(
                     PathWaypoint(
                         x = cx,
                         y = eyeY,
                         z = cz,
                         yaw = dwellYaw,
-                        pitch = if (b.type == "living" || b.type == "master" || b.type == "bedroom") 0.08f else 0.0f,
+                        pitch = if (b.type == "living" || b.type == "master" || b.type == "bedroom" || b.type == "dining") 0.11f else 0.02f,
                         floorIndex = f,
                         label = "${floorName(f)} • ${b.label}",
-                        weight = 1.55f,
-                        panSweep = 0.65f
+                        weight = 1.65f,
+                        panSweep = 0.85f
                     )
                 )
             }
@@ -555,21 +557,78 @@ object WalkthroughVideoExporter {
                                 "Closing"
                             }
                             else -> {
-                                val bodyT = ((frameIdx - introFrames).toFloat() / (bodyFrames - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
-                                val pose = sampleEyeLevelPose(path, bodyT)
+                                val bodyIdx = frameIdx - introFrames
+                                val bodyT = (bodyIdx.toFloat() / (bodyFrames - 1).coerceAtLeast(1)).coerceIn(0f, 1f)
                                 val fanRad = ((frameIdx * 0.42f) % (2f * PI.toFloat()))
-                                runCatching {
-                                    FirstPersonWalkthroughRenderer.renderFrame(
-                                        canvas = frameCanvas,
-                                        width = VIDEO_WIDTH.toFloat(),
-                                        height = VIDEO_HEIGHT.toFloat(),
-                                        project = project,
-                                        pose = pose,
-                                        fanAngleRad = fanRad,
-                                        warmLighting = true
-                                    )
+                                when {
+                                    // Phase 1 (0%..20%): Full 360° All-4-Side Exterior Orbit (Front -> Right -> Rear -> Left)
+                                    bodyT < 0.20f -> {
+                                        val orbitT = (bodyT / 0.20f).coerceIn(0f, 1f)
+                                        val orbitYaw = orbitT * 2f * PI.toFloat()
+                                        runCatching {
+                                            render3DScene(
+                                                canvas = frameCanvas,
+                                                width = VIDEO_WIDTH.toFloat(),
+                                                height = VIDEO_HEIGHT.toFloat(),
+                                                project = project,
+                                                viewMode = ViewMode3D.RENDERED,
+                                                dusk = false,
+                                                yaw = orbitYaw,
+                                                pitch = 0.36f,
+                                                zoom = 1.0f,
+                                                buildScaleY = 1f,
+                                                cutawayFloor = project.floors.toFloat(),
+                                                fanAngleRad = fanRad,
+                                                includeFooter = false,
+                                                logo = logo,
+                                                showSpacingGuides = false
+                                            )
+                                        }
+                                        "Exterior 360° View"
+                                    }
+                                    // Phase 2 (20%..36%): 3D Top-Down Bird's-Eye Cutaway (see full layout, beds, almiras, tables, stairs from top)
+                                    bodyT < 0.36f -> {
+                                        val topT = ((bodyT - 0.20f) / 0.16f).coerceIn(0f, 1f)
+                                        val topFloor = (1f + topT * (project.floors - 1).coerceAtLeast(0)).coerceIn(1f, project.floors.toFloat())
+                                        runCatching {
+                                            render3DScene(
+                                                canvas = frameCanvas,
+                                                width = VIDEO_WIDTH.toFloat(),
+                                                height = VIDEO_HEIGHT.toFloat(),
+                                                project = project,
+                                                viewMode = ViewMode3D.CUTAWAY,
+                                                dusk = false,
+                                                yaw = (topT - 0.5f) * 0.55f,
+                                                pitch = 1.18f + topT * 0.18f,
+                                                zoom = 1.06f,
+                                                buildScaleY = 1f,
+                                                cutawayFloor = topFloor,
+                                                fanAngleRad = fanRad,
+                                                includeFooter = false,
+                                                logo = logo,
+                                                showSpacingGuides = false
+                                            )
+                                        }
+                                        "3D Top-Down Overview"
+                                    }
+                                    // Phase 3 (36%..100%): Full Eye-Level Interior Walkthrough of every floor & room
+                                    else -> {
+                                        val walkT = ((bodyT - 0.36f) / 0.64f).coerceIn(0f, 1f)
+                                        val pose = sampleEyeLevelPose(path, walkT)
+                                        runCatching {
+                                            FirstPersonWalkthroughRenderer.renderFrame(
+                                                canvas = frameCanvas,
+                                                width = VIDEO_WIDTH.toFloat(),
+                                                height = VIDEO_HEIGHT.toFloat(),
+                                                project = project,
+                                                pose = pose,
+                                                fanAngleRad = fanRad,
+                                                warmLighting = true
+                                            )
+                                        }
+                                        pose.roomLabel
+                                    }
                                 }
-                                pose.roomLabel
                             }
                         }
 

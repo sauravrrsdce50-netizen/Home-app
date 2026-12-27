@@ -47,7 +47,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
-private enum class DragMode { NONE, PAN, MOVE, RESIZE }
+private enum class DragMode { NONE, PAN, MOVE, RESIZE, COLUMN }
 
 @Composable
 fun CadPlanCanvas(
@@ -57,8 +57,10 @@ fun CadPlanCanvas(
     onSelectBlock: (String?) -> Unit,
     onBeginEdit: () -> Unit,
     onUpdateBlock: (String, (RoomBlock, HouseProject) -> RoomBlock) -> Unit,
+    onUpdateCustomColumn: (String, Float, Float) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
+    var activeColumnId by remember { mutableStateOf<String?>(null) }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var scale by remember { mutableFloatStateOf(10f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
@@ -138,13 +140,34 @@ fun CadPlanCanvas(
                     var activeHandle = ""
                     var activeBlock: RoomBlock? = null
                     var startOrig: RoomBlock? = null
+                    var activeColDragId: String? = null
+                    var startColPos: Offset? = null
                     var editedHistory = false
 
-                    // 1. Check 8 resize handles on currently selected block first
+                    // 0. Check RCC columns first when Column Marking overlay is ON (lets user drag columns directly!)
+                    if (proj.showColumns) {
+                        val colHitPx = 22.dp.toPx()
+                        val colPlan = com.example.model.ColumnLayoutEngine.resolve(proj)
+                        val hitCol = colPlan.columns.minByOrNull { col ->
+                            val sPt = Offset(col.x * curScale + curOffset.x, col.y * curScale + curOffset.y)
+                            hypot(sPt.x - down.position.x, sPt.y - down.position.y)
+                        }
+                        if (hitCol != null) {
+                            val sPt = Offset(hitCol.x * curScale + curOffset.x, hitCol.y * curScale + curOffset.y)
+                            if (hypot(sPt.x - down.position.x, sPt.y - down.position.y) <= colHitPx) {
+                                dragMode = DragMode.COLUMN
+                                activeColDragId = hitCol.id
+                                startColPos = Offset(hitCol.x, hitCol.y)
+                                activeColumnId = hitCol.id
+                            }
+                        }
+                    }
+
+                    // 1. Check 8 resize handles on currently selected block next
                     val selBlock = latestSelectedId?.let { id ->
                         proj.currentBlocks.firstOrNull { it.id == id }
                     }
-                    if (selBlock != null && !selBlock.locked) {
+                    if (dragMode == DragMode.NONE && selBlock != null && !selBlock.locked) {
                         val handles = listOf(
                             "nw" to Offset(selBlock.x, selBlock.y),
                             "n" to Offset(selBlock.x + selBlock.w / 2f, selBlock.y),
@@ -178,6 +201,7 @@ fun CadPlanCanvas(
                         }
                         if (hitBlock != null) {
                             onSelectBlock(hitBlock.id)
+                            activeColumnId = null
                             if (!hitBlock.locked) {
                                 dragMode = DragMode.MOVE
                                 activeBlock = hitBlock
@@ -196,6 +220,10 @@ fun CadPlanCanvas(
                         if (pressedChanges.isEmpty()) {
                             if (dragMode == DragMode.PAN && totalMove < 10f) {
                                 onSelectBlock(null)
+                                activeColumnId = null
+                            }
+                            if (dragMode == DragMode.COLUMN) {
+                                activeColumnId = null
                             }
                             break
                         }
@@ -226,6 +254,13 @@ fun CadPlanCanvas(
                                 offset += delta
                                 change.consume()
                             }
+                        } else if (dragMode == DragMode.COLUMN && activeColDragId != null && startColPos != null && totalMove > 3f) {
+                            val curWorld = Offset((change.position.x - offset.x) / scale, (change.position.y - offset.y) / scale)
+                            val snapStep = latestProject.snap
+                            val nx = snapValue(startColPos.x + (curWorld.x - startWorld.x), snapStep).coerceIn(0f, latestProject.plotW)
+                            val ny = snapValue(startColPos.y + (curWorld.y - startWorld.y), snapStep).coerceIn(0f, latestProject.plotL)
+                            onUpdateCustomColumn(activeColDragId, nx, ny)
+                            change.consume()
                         } else if ((dragMode == DragMode.MOVE || dragMode == DragMode.RESIZE) &&
                             activeBlock != null && startOrig != null && totalMove > 4f
                         ) {
@@ -462,35 +497,20 @@ fun CadPlanCanvas(
                 }
             }
 
-            // Staircase treads
+            // Staircase treads (supports 1-Way straight and 2-Way dog-legged with mid-landing)
             if (b.type == "stair") {
-                val steps = max(4, (max(b.w, b.h) / 0.9f).toInt())
-                if (b.h >= b.w) {
-                    for (i in 1 until steps) {
-                        val yy = top + (bh / steps) * i
-                        drawLine(
-                            color = wallColor.copy(alpha = 0.65f),
-                            start = Offset(left, yy),
-                            end = Offset(left + bw, yy),
-                            strokeWidth = 1.4f
-                        )
-                    }
-                    drawLine(
-                        color = AuroAmber,
-                        start = Offset(left + bw / 2f, top + bh - 0.8f * s),
-                        end = Offset(left + bw / 2f, top + 0.8f * s),
-                        strokeWidth = 2.6f
+                drawIntoCanvas { canvas ->
+                    ArchitecturalSymbols.drawStairPlanDetails(
+                        canvas = canvas.nativeCanvas,
+                        b = b,
+                        left = left,
+                        top = top,
+                        bw = bw,
+                        bh = bh,
+                        scale = s,
+                        wallColorArgb = wallColorArgb,
+                        accentArgb = amberArgb
                     )
-                } else {
-                    for (i in 1 until steps) {
-                        val xx = left + (bw / steps) * i
-                        drawLine(
-                            color = wallColor.copy(alpha = 0.65f),
-                            start = Offset(xx, top),
-                            end = Offset(xx, top + bh),
-                            strokeWidth = 1.4f
-                        )
-                    }
                 }
             }
 
@@ -595,6 +615,18 @@ fun CadPlanCanvas(
                     showGrid = true,
                     showLabels = true
                 )
+            }
+            activeColumnId?.let { cid ->
+                colPlan.columns.firstOrNull { it.id == cid }?.let { col ->
+                    val cx = ox + col.x * s
+                    val cy = oy + col.y * s
+                    drawCircle(
+                        color = AuroAmber,
+                        radius = max(14f, s * 0.9f),
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 3.2f)
+                    )
+                }
             }
         }
     }
